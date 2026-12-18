@@ -1,0 +1,208 @@
+{
+  "entities": {
+    "UserGoals": {
+      "title": "UserGoals",
+      "description": "User profile and daily nutrition, fitness, and target weight goals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "calorieTarget": { "type": "integer", "description": "Daily calorie intake target (kcal)." },
+        "proteinTargetG": { "type": "integer", "description": "Daily protein target in grams." },
+        "carbsTargetG": { "type": "integer", "description": "Daily carbohydrates target in grams." },
+        "fatTargetG": { "type": "integer", "description": "Daily fat target in grams." },
+        "stepsTarget": { "type": "integer", "description": "Daily step goal." },
+        "activeCaloriesTarget": { "type": "integer", "description": "Daily active calories burned goal." },
+        "activeMinutesTarget": { "type": "integer", "description": "Daily active exercise minutes goal." },
+        "waterTargetMl": { "type": "integer", "description": "Daily hydration target in milliliters." },
+        "targetWeightKg": { "type": "number", "description": "Optional target body weight in kilograms." },
+        "goalFocus": {
+          "type": "string",
+          "enum": ["MAINTAIN", "FAT_LOSS", "MUSCLE_GAIN", "ENDURANCE"],
+          "description": "Selected fitness focus mode."
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "calorieTarget",
+        "proteinTargetG",
+        "carbsTargetG",
+        "fatTargetG",
+        "stepsTarget",
+        "activeCaloriesTarget",
+        "activeMinutesTarget",
+        "waterTargetMl",
+        "goalFocus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FoodLogEntry": {
+      "title": "FoodLogEntry",
+      "description": "Single logged meal or snack with macronutrients.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "name": { "type": "string" },
+        "mealType": { "type": "string", "enum": ["BREAKFAST", "LUNCH", "DINNER", "SNACK"] },
+        "calories": { "type": "integer" },
+        "proteinG": { "type": "integer" },
+        "carbsG": { "type": "integer" },
+        "fatG": { "type": "integer" },
+        "servingLabel": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "name", "mealType", "calories",
+        "proteinG", "carbsG", "fatG", "servingLabel", "createdAt", "updatedAt"
+      ]
+    },
+    "DailyActivitySummary": {
+      "title": "DailyActivitySummary",
+      "description": "Daily smartwatch-synced activity summary and hydration total.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "steps": { "type": "integer" },
+        "activeCaloriesBurned": { "type": "integer" },
+        "activeMinutes": { "type": "integer" },
+        "distanceMeters": { "type": "integer" },
+        "avgHeartRateBpm": { "type": "integer" },
+        "waterMl": { "type": "integer" },
+        "sourceLabel": { "type": "string" },
+        "syncedAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "steps", "activeCaloriesBurned", "activeMinutes",
+        "distanceMeters", "avgHeartRateBpm", "waterMl", "sourceLabel",
+        "syncedAtEpochMs", "createdAt", "updatedAt"
+      ]
+    },
+    "WorkoutEntry": {
+      "title": "WorkoutEntry",
+      "description": "Workout session synced from smartwatch or logged manually.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "title": { "type": "string" },
+        "activityType": {
+          "type": "string",
+          "enum": ["RUNNING", "WALKING", "CYCLING", "STRENGTH", "YOGA", "SWIMMING", "HIIT", "OTHER"]
+        },
+        "durationMinutes": { "type": "integer" },
+        "caloriesBurned": { "type": "integer" },
+        "avgHeartRateBpm": { "type": "integer" },
+        "sourceLabel": { "type": "string" },
+        "externalRecordId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "title", "activityType", "durationMinutes",
+        "caloriesBurned", "avgHeartRateBpm", "sourceLabel", "createdAt", "updatedAt"
+      ]
+    },
+    "HeartRateEntry": {
+      "title": "HeartRateEntry",
+      "description": "Recorded or smartwatch-synced heart rate measurement.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "bpm": { "type": "integer" },
+        "contextLabel": { "type": "string", "enum": ["RESTING", "ACTIVE", "POST_WORKOUT", "GENERAL"] },
+        "sourceLabel": { "type": "string" },
+        "recordedAtEpochMs": { "type": "integer" },
+        "externalRecordId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "bpm", "contextLabel", "sourceLabel",
+        "recordedAtEpochMs", "createdAt", "updatedAt"
+      ]
+    },
+    "WeightEntry": {
+      "title": "WeightEntry",
+      "description": "Recorded or Health Connect synced body weight measurement.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "weightKg": { "type": "number" },
+        "bodyFatPercent": { "type": "number" },
+        "notes": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "recordedAtEpochMs": { "type": "integer" },
+        "externalRecordId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "weightKg", "sourceLabel",
+        "recordedAtEpochMs", "createdAt", "updatedAt"
+      ]
+    },
+    "ErrorReportEntry": {
+      "title": "ErrorReportEntry",
+      "description": "User-submitted diagnostic error report.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["BUG", "SYNC_ISSUE", "DATA_ERROR", "CRASH", "OTHER"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "diagnosticLog": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "category", "title", "description", "appVersion",
+        "deviceModel", "status", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserGoals" },
+      "description": "User profile and daily fitness/nutrition goals."
+    },
+    "/users/{userId}/foodLogs/{foodLogId}": {
+      "schema": { "$ref": "#/entities/FoodLogEntry" },
+      "description": "User food intake log entries."
+    },
+    "/users/{userId}/dailyActivities/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyActivitySummary" },
+      "description": "Daily synced smartwatch activity metrics and hydration totals."
+    },
+    "/users/{userId}/workouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/WorkoutEntry" },
+      "description": "Individual workout sessions synced from smartwatch or logged manually."
+    },
+    "/users/{userId}/heartRateLogs/{logId}": {
+      "schema": { "$ref": "#/entities/HeartRateEntry" },
+      "description": "Heart rate measurements logged manually or synced via Health Connect."
+    },
+    "/users/{userId}/weightLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WeightEntry" },
+      "description": "Body weight measurements logged manually or synced via Health Connect."
+    },
+    "/users/{userId}/errorReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ErrorReportEntry" },
+      "description": "User-submitted diagnostic and bug reports."
+    }
+  }
+}

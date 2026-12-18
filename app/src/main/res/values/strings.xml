@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">VitalPulse</string>
+    <string name="health_rationale_title">Smartwatch &amp; Health Data Privacy</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_food">Food</string>
+    <string name="nav_vitals">Vitals</string>
+    <string name="nav_coach">Coach</string>
+    <string name="nav_goals">Goals</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sync_watch_now">Sync Smartwatch</string>
+</resources>

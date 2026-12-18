@@ -1,0 +1,6 @@
+{
+  "name": "VitalPulse",
+  "description": "Food tracker, fitness goal planner, and smartwatch daily activity sync app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
