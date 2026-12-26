@@ -33,10 +33,13 @@ import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,13 +77,18 @@ import androidx.health.connect.client.PermissionController
 import com.example.R
 import com.example.health.HealthConnectAvailability
 import com.example.health.SmartwatchSyncService
+import com.example.location.DeviceGeoLocation
 import com.example.model.DailyActivitySummary
+import com.example.model.SyncChangeLogEntry
+import com.example.model.TelemetryJsonCodec
 import com.example.model.UiState
 import com.example.model.UserGoals
+import com.example.model.WeightEntry
 import com.example.model.WorkoutEntry
 import com.example.model.WorkoutType
 import com.example.ui.components.DateSwitcherBar
 import com.example.ui.components.SevenDayStepsChart
+import com.example.ui.components.WorkoutGpsMapCard
 import com.example.ui.theme.HeartRateAccent
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -93,10 +101,16 @@ fun SmartwatchSyncScreen(
   activityState: UiState<DailyActivitySummary>,
   recentActivitiesState: UiState<List<DailyActivitySummary>>,
   workoutsState: UiState<List<WorkoutEntry>>,
+  weightLogsState: UiState<List<WeightEntry>>,
+  syncLogsState: UiState<List<SyncChangeLogEntry>>,
   availability: HealthConnectAvailability,
   grantedPermissions: Set<String>,
   requiredPermissions: Set<String>,
   connectedSources: List<String>,
+  originStepCounts: Map<String, Long>,
+  routeConsentPending: Boolean,
+  currentGeoLocation: DeviceGeoLocation?,
+  isLocating: Boolean,
   hasPhoneStepSensor: Boolean,
   isSyncing: Boolean,
   syncService: SmartwatchSyncService,
@@ -104,8 +118,10 @@ fun SmartwatchSyncScreen(
   onHealthPermissionsResult: (Set<String>) -> Unit,
   onSyncWatchNow: () -> Unit,
   onSyncPhoneSensor: () -> Unit,
+  onRequestCurrentLocation: () -> Unit,
   onAddManualWorkout: (String, WorkoutType, Long, Long, Long) -> Unit,
   onDeleteWorkout: (String) -> Unit,
+  onDeleteSyncLog: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -113,9 +129,45 @@ fun SmartwatchSyncScreen(
   val activity = (activityState as? UiState.Success)?.data ?: DailyActivitySummary(dateKey = dateKey)
   val recentActivities = (recentActivitiesState as? UiState.Success)?.data ?: emptyList()
   val workouts = (workoutsState as? UiState.Success)?.data ?: emptyList()
+  val weightLogs = (weightLogsState as? UiState.Success)?.data ?: emptyList()
+  val syncLogs = (syncLogsState as? UiState.Success)?.data ?: emptyList()
 
+  val latestWeight = weightLogs.firstOrNull()
+  val latestBodyFat = activity.bodyFatPercent ?: weightLogs.firstOrNull { it.bodyFatPercent != null }?.bodyFatPercent
+  val distanceByActivity = remember(activity.distanceByActivityJson, workouts, activity.distanceMeters) {
+    val decoded = TelemetryJsonCodec.decodeDistanceByActivity(activity.distanceByActivityJson)
+    if (decoded.isNotEmpty()) {
+      decoded
+    } else {
+      val fromWorkouts = linkedMapOf<String, Long>()
+      workouts.forEach { w ->
+        val dist = w.distanceMeters ?: 0L
+        if (dist > 0L) {
+          val lbl = w.activityTypeEnum().label
+          fromWorkouts[lbl] = (fromWorkouts[lbl] ?: 0L) + dist
+        }
+      }
+      val rem = activity.distanceMeters - fromWorkouts.values.sum()
+      if (rem > 0L) fromWorkouts["Walking"] = (fromWorkouts["Walking"] ?: 0L) + rem
+      fromWorkouts
+    }
+  }
+
+  val stepsPermissionGranted = syncService.hasStepsReadPermission(grantedPermissions)
   val allHealthPermissionsGranted = grantedPermissions.containsAll(requiredPermissions)
+  val healthConnected = availability == HealthConnectAvailability.AVAILABLE && stepsPermissionGranted
   var showAddWorkoutDialog by remember { mutableStateOf(false) }
+  var selectedMapWorkoutId by remember { mutableStateOf<String?>(null) }
+
+  val workoutsWithRoutes = remember(workouts) {
+    workouts.filter { TelemetryJsonCodec.decodeRoutePoints(it.routePointsJson).isNotEmpty() }
+  }
+  val activeMapWorkout = remember(workouts, selectedMapWorkoutId) {
+    workouts.firstOrNull { it.id == selectedMapWorkoutId } ?: workoutsWithRoutes.firstOrNull()
+  }
+  val activeRoutePoints = remember(activeMapWorkout?.routePointsJson) {
+    TelemetryJsonCodec.decodeRoutePoints(activeMapWorkout?.routePointsJson)
+  }
 
   val healthPermissionLauncher = rememberLauncherForActivityResult(
     contract = PermissionController.createRequestPermissionResultContract(),
@@ -126,6 +178,15 @@ fun SmartwatchSyncScreen(
     contract = ActivityResultContracts.RequestPermission(),
     onResult = { granted ->
       if (granted) onSyncPhoneSensor()
+    },
+  )
+
+  val locationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestMultiplePermissions(),
+    onResult = { result ->
+      val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+        result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+      if (granted) onRequestCurrentLocation()
     },
   )
 
@@ -193,7 +254,7 @@ fun SmartwatchSyncScreen(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            if (!allHealthPermissionsGranted || availability != HealthConnectAvailability.AVAILABLE) {
+            if (!healthConnected) {
               Image(
                 painter = painterResource(id = R.drawable.img_smartwatch_sync),
                 contentDescription = "Smartwatch activity sync illustration",
@@ -216,13 +277,13 @@ fun SmartwatchSyncScreen(
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(
-                  imageVector = if (allHealthPermissionsGranted && availability == HealthConnectAvailability.AVAILABLE) {
+                  imageVector = if (healthConnected) {
                     Icons.Rounded.CheckCircle
                   } else {
                     Icons.Rounded.Watch
                   },
                   contentDescription = "Connection status",
-                  tint = if (allHealthPermissionsGranted && availability == HealthConnectAvailability.AVAILABLE) {
+                  tint = if (healthConnected) {
                     MaterialTheme.colorScheme.primary
                   } else {
                     MaterialTheme.colorScheme.secondary
@@ -232,21 +293,22 @@ fun SmartwatchSyncScreen(
                   val statusTitle = when {
                     availability == HealthConnectAvailability.NOT_SUPPORTED -> "Health Connect Unavailable"
                     availability == HealthConnectAvailability.NEEDS_INSTALL_OR_UPDATE -> "Install Health Connect"
-                    allHealthPermissionsGranted -> "Health Connect Connected"
-                    else -> "Connect Your Smartwatch"
+                    healthConnected && allHealthPermissionsGranted -> "Google Health Synced"
+                    healthConnected -> "Steps Synced (Partial Access)"
+                    else -> "Connect Google Health"
                   }
                   Text(statusTitle, style = MaterialTheme.typography.titleMedium)
                   val statusSubtitle = when {
                     availability == HealthConnectAvailability.NOT_SUPPORTED ->
-                      "Requires Android 9+ with Health Connect. Use phone step sensor or manual workouts below."
+                      "Requires Android 9+ with Health Connect. Use phone step counter or manual workouts below."
                     availability == HealthConnectAvailability.NEEDS_INSTALL_OR_UPDATE ->
-                      "Install or update Health Connect from Google Play to pull Wear OS, Galaxy Watch, Fitbit, or Garmin data."
-                    allHealthPermissionsGranted && connectedSources.isNotEmpty() ->
+                      "Install or update Health Connect from Google Play to pull Google Health, Wear OS, Galaxy Watch, Fitbit, or Garmin data."
+                    healthConnected && connectedSources.isNotEmpty() ->
                       "Sources: ${connectedSources.joinToString(", ")}"
-                    allHealthPermissionsGranted ->
-                      "Ready to pull steps, active calories, heart rate, and exercise sessions."
+                    healthConnected ->
+                      "Auto-syncs every time you open VitalPulse."
                     else ->
-                      "Grant Health Connect read access to sync daily watch telemetry automatically."
+                      "Grant Health Connect access to keep steps in sync with Google Health automatically."
                   }
                   Text(
                     text = statusSubtitle,
@@ -275,7 +337,7 @@ fun SmartwatchSyncScreen(
                     Text("Get Health Connect")
                   }
                 }
-                availability == HealthConnectAvailability.AVAILABLE && !allHealthPermissionsGranted -> {
+                availability == HealthConnectAvailability.AVAILABLE && !stepsPermissionGranted -> {
                   Button(
                     onClick = { healthPermissionLauncher.launch(requiredPermissions) },
                     shape = RoundedCornerShape(14.dp),
@@ -285,10 +347,10 @@ fun SmartwatchSyncScreen(
                   ) {
                     Icon(Icons.Rounded.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Grant Watch Access")
+                    Text("Connect Google Health")
                   }
                 }
-                availability == HealthConnectAvailability.AVAILABLE && allHealthPermissionsGranted -> {
+                healthConnected -> {
                   Button(
                     onClick = onSyncWatchNow,
                     enabled = !isSyncing,
@@ -307,7 +369,7 @@ fun SmartwatchSyncScreen(
                       Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sync Smartwatch")
+                    Text("Sync Health Connect")
                   }
                   OutlinedButton(
                     onClick = {
@@ -322,7 +384,45 @@ fun SmartwatchSyncScreen(
               }
             }
 
-            if (hasPhoneStepSensor) {
+            if (healthConnected && !allHealthPermissionsGranted) {
+              OutlinedButton(
+                onClick = { healthPermissionLauncher.launch(requiredPermissions) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text("Grant All Permissions (Routes, Body Fat, HR, Water)")
+              }
+            }
+
+            if (originStepCounts.isNotEmpty()) {
+              Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(
+                  modifier = Modifier.padding(12.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Text(
+                    text = "Step Sources (Health Connect deduplicates automatically)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  originStepCounts.forEach { (origin, count) ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      Text(origin, style = MaterialTheme.typography.bodySmall)
+                      Text("$count steps", style = MaterialTheme.typography.labelMedium)
+                    }
+                  }
+                }
+              }
+            }
+
+            if (hasPhoneStepSensor && !stepsPermissionGranted) {
               OutlinedButton(
                 onClick = {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !syncService.hasActivityRecognitionPermission()) {
@@ -339,7 +439,7 @@ fun SmartwatchSyncScreen(
               ) {
                 Icon(Icons.Rounded.Sensors, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Pull Phone Step Counter Sensor")
+                Text("Use Phone Daily Step Counter")
               }
             }
 
@@ -357,7 +457,7 @@ fun SmartwatchSyncScreen(
         }
       }
 
-      // Live Telemetry 2x2 Grid
+      // Live Telemetry 3x2 Grid (Steps, Active Energy, Distance, Avg HR, Weight, Body Fat %)
       item {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Row(
@@ -374,7 +474,7 @@ fun SmartwatchSyncScreen(
             )
             TelemetryTile(
               icon = Icons.Rounded.LocalFireDepartment,
-              label = "Active Burn",
+              label = "Active Energy",
               value = "${activity.activeCaloriesBurned} kcal",
               subtitle = "Goal ${goals.activeCaloriesTarget} kcal",
               accent = MaterialTheme.colorScheme.secondary,
@@ -386,10 +486,10 @@ fun SmartwatchSyncScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             TelemetryTile(
-              icon = Icons.Rounded.Timer,
-              label = "Active Time",
-              value = "${activity.activeMinutes} min",
-              subtitle = "${"%.2f".format(activity.distanceMeters / 1000.0)} km covered",
+              icon = Icons.Rounded.Route,
+              label = "Distance",
+              value = "${"%.2f".format(activity.distanceMeters / 1000.0)} km",
+              subtitle = "${activity.activeMinutes} active min",
               accent = MaterialTheme.colorScheme.tertiary,
               modifier = Modifier.weight(1f),
             )
@@ -401,6 +501,195 @@ fun SmartwatchSyncScreen(
               accent = HeartRateAccent,
               modifier = Modifier.weight(1f),
             )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            TelemetryTile(
+              icon = Icons.Rounded.MonitorWeight,
+              label = "Weight",
+              value = latestWeight?.let { goals.weightUnitEnum().formatValue(it.weightKg) } ?: "—",
+              subtitle = latestWeight?.sourceLabel ?: "Sync or log in Vitals",
+              accent = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.weight(1f),
+            )
+            TelemetryTile(
+              icon = Icons.Rounded.Timer,
+              label = "Body Fat %",
+              value = latestBodyFat?.let { "${"%.1f".format(it)}%" } ?: "—",
+              subtitle = if (latestBodyFat != null) "Health Connect / Log" else "Grant Body Fat read",
+              accent = MaterialTheme.colorScheme.secondary,
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
+      }
+
+      // Distance by Activity Breakdown (Walked, Run, Cycling, etc.)
+      if (distanceByActivity.isNotEmpty()) {
+        item {
+          Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = MaterialTheme.shapes.large,
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text("Distance by Activity", style = MaterialTheme.typography.titleLarge)
+              distanceByActivity.forEach { (label, meters) ->
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(label, style = MaterialTheme.typography.bodyMedium)
+                  Text(
+                    text = "${"%.2f".format(meters / 1000.0)} km",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Interactive GPS Route Map
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (workouts.size > 1) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              workouts.forEach { w ->
+                val hasPts = TelemetryJsonCodec.decodeRoutePoints(w.routePointsJson).isNotEmpty()
+                FilterChip(
+                  selected = activeMapWorkout?.id == w.id,
+                  onClick = { selectedMapWorkoutId = w.id },
+                  label = { Text(if (hasPts) "${w.title} (GPS)" else w.title, maxLines = 1) },
+                )
+              }
+            }
+          }
+          WorkoutGpsMapCard(
+            title = activeMapWorkout?.title ?: "GPS Activity Map",
+            routePoints = activeRoutePoints,
+            currentLocation = currentGeoLocation,
+            distanceMeters = activeMapWorkout?.distanceMeters ?: activity.distanceMeters,
+            steps = activeMapWorkout?.steps ?: activity.steps,
+            avgHeartRateBpm = activeMapWorkout?.avgHeartRateBpm?.takeIf { it > 0L } ?: activity.avgHeartRateBpm,
+            isLocating = isLocating,
+            routeConsentPending = routeConsentPending,
+            onLocateMe = {
+              locationPermissionLauncher.launch(
+                arrayOf(
+                  Manifest.permission.ACCESS_FINE_LOCATION,
+                  Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+              )
+            },
+          )
+        }
+      }
+
+      // Sync Change Log
+      item {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          shape = MaterialTheme.shapes.large,
+          elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sync_change_log_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Update,
+                contentDescription = "Sync change log",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+              Text("Sync Change Log", style = MaterialTheme.typography.titleLarge)
+            }
+            if (syncLogs.isEmpty()) {
+              Text(
+                text = "Every sync compares your latest steps, distance, active energy, body fat, weight, and workouts against the last sync and logs any changes here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            } else {
+              syncLogs.take(8).forEach { log ->
+                val changes = remember(log.changesJson) { TelemetryJsonCodec.decodeStringList(log.changesJson) }
+                val timeStr = remember(log.syncedAtEpochMs) {
+                  SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(log.syncedAtEpochMs))
+                }
+                Surface(
+                  color = if (log.hasChanges) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                  } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                  },
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(
+                        text = if (log.hasChanges) "Changed · $timeStr" else "No Change · $timeStr",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (log.hasChanges) {
+                          MaterialTheme.colorScheme.primary
+                        } else {
+                          MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                      )
+                      IconButton(onClick = { onDeleteSyncLog(log.id) }) {
+                        Icon(
+                          imageVector = Icons.Rounded.DeleteOutline,
+                          contentDescription = "Delete sync log entry",
+                          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                    }
+                    if (changes.isEmpty()) {
+                      Text(
+                        text = log.summaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    } else {
+                      changes.forEach { line ->
+                        Text(
+                          text = "• $line",
+                          style = MaterialTheme.typography.bodySmall,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -583,13 +872,15 @@ private fun WorkoutCard(
             overflow = TextOverflow.Ellipsis,
           )
           val hrPart = if (workout.avgHeartRateBpm > 0L) " · ${workout.avgHeartRateBpm} bpm" else ""
+          val distPart = workout.distanceMeters?.takeIf { it > 0L }?.let { " · ${"%.2f".format(it / 1000.0)} km" } ?: ""
+          val stepsPart = workout.steps?.takeIf { it > 0L }?.let { " · $it steps" } ?: ""
           Text(
-            text = "${workout.activityTypeEnum().label} · ${workout.durationMinutes} min · ${workout.caloriesBurned} kcal$hrPart",
+            text = "${workout.activityTypeEnum().label} · ${workout.durationMinutes} min · ${workout.caloriesBurned} kcal$distPart$hrPart",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
           )
           Text(
-            text = workout.sourceLabel,
+            text = "${workout.sourceLabel}$stepsPart",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,13 +48,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -66,12 +73,19 @@ import com.example.ai.WellnessAiService
 import com.example.auth.signOutUser
 import com.example.data.WellnessRepository
 import com.example.health.SmartwatchSyncService
+import com.example.location.LocationRestaurantService
+import com.example.model.SavedRestaurant
+import com.example.model.UiState
+import com.example.nutrition.BarcodeNutritionService
 import com.example.ui.screens.AddFoodBottomSheet
+import com.example.ui.screens.AddRestaurantDialog
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.BarcodeScannerSheet
 import com.example.ui.screens.CoachScreen
 import com.example.ui.screens.ErrorReporterSheet
 import com.example.ui.screens.FoodTrackerScreen
 import com.example.ui.screens.GoalsPlannerScreen
+import com.example.ui.screens.RestaurantMenuSheet
 import com.example.ui.screens.SmartwatchSyncScreen
 import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.VitalsScreen
@@ -149,10 +163,13 @@ private fun AuthenticatedVitalPulseShell(
           "APPLICATION_KEY missing from CreationExtras"
         }
         val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+        val aiService = WellnessAiService()
         VitalPulseViewModel(
           repository = WellnessRepository(db),
           syncService = SmartwatchSyncService(app),
-          aiService = WellnessAiService(),
+          aiService = aiService,
+          barcodeService = BarcodeNutritionService(aiService),
+          locationService = LocationRestaurantService(app),
           currentUserId = currentUserId,
           defaultDisplayName = defaultDisplayName,
         )
@@ -160,9 +177,25 @@ private fun AuthenticatedVitalPulseShell(
     },
   )
 
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner, viewModel) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        viewModel.onAppResumed()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val dateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
   val goalsState by viewModel.goalsState.collectAsStateWithLifecycle()
   val foodLogsState by viewModel.foodLogsState.collectAsStateWithLifecycle()
+  val restaurantsState by viewModel.restaurantsState.collectAsStateWithLifecycle()
+  val isRestaurantLoading by viewModel.isRestaurantLoading.collectAsStateWithLifecycle()
+  val restaurantError by viewModel.restaurantError.collectAsStateWithLifecycle()
+  val autoFilledDish by viewModel.autoFilledDish.collectAsStateWithLifecycle()
+  val barcodeLookupState by viewModel.barcodeLookupState.collectAsStateWithLifecycle()
   val activityState by viewModel.dailyActivityState.collectAsStateWithLifecycle()
   val recentActivitiesState by viewModel.recentActivitiesState.collectAsStateWithLifecycle()
   val workoutsState by viewModel.workoutsState.collectAsStateWithLifecycle()
@@ -173,6 +206,15 @@ private fun AuthenticatedVitalPulseShell(
   val availability by viewModel.healthConnectAvailability.collectAsStateWithLifecycle()
   val grantedPermissions by viewModel.grantedHealthPermissions.collectAsStateWithLifecycle()
   val connectedSources by viewModel.connectedWatchSources.collectAsStateWithLifecycle()
+  val originStepCounts by viewModel.originStepCounts.collectAsStateWithLifecycle()
+  val routeConsentPending by viewModel.routeConsentPending.collectAsStateWithLifecycle()
+  val currentGeoLocation by viewModel.currentGeoLocation.collectAsStateWithLifecycle()
+  val isLocating by viewModel.isLocating.collectAsStateWithLifecycle()
+  val nearbyRestaurants by viewModel.nearbyRestaurants.collectAsStateWithLifecycle()
+  val isNearbyLoading by viewModel.isNearbyLoading.collectAsStateWithLifecycle()
+  val nearbyError by viewModel.nearbyError.collectAsStateWithLifecycle()
+  val nearbyPullProgress by viewModel.nearbyPullProgress.collectAsStateWithLifecycle()
+  val syncLogsState by viewModel.syncLogsState.collectAsStateWithLifecycle()
   val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
 
   val coachMessages by viewModel.coachMessages.collectAsStateWithLifecycle()
@@ -180,6 +222,8 @@ private fun AuthenticatedVitalPulseShell(
   val isCoachLoading by viewModel.isCoachLoading.collectAsStateWithLifecycle()
   val coachError by viewModel.coachError.collectAsStateWithLifecycle()
   val recipeState by viewModel.recipeState.collectAsStateWithLifecycle()
+  val trainingState by viewModel.trainingState.collectAsStateWithLifecycle()
+  val exerciseVisuals by viewModel.exerciseVisuals.collectAsStateWithLifecycle()
 
   val snackbarHostState = remember { SnackbarHostState() }
   LaunchedEffect(viewModel) {
@@ -193,6 +237,10 @@ private fun AuthenticatedVitalPulseShell(
   val currentRoute = backStackEntry?.destination?.route ?: ROUTE_TODAY
 
   var showAddFoodSheet by remember { mutableStateOf(false) }
+  var addFoodInitialTab by remember { mutableIntStateOf(0) }
+  var showBarcodeScannerSheet by remember { mutableStateOf(false) }
+  var showAddRestaurantDialog by remember { mutableStateOf(false) }
+  var selectedRestaurantId by remember { mutableStateOf<String?>(null) }
   var showErrorReporterSheet by remember { mutableStateOf(false) }
   var vitalsSubTab by remember { mutableIntStateOf(0) } // 0 = Watch Sync, 1 = Heart Rate & Weight
 
@@ -206,8 +254,62 @@ private fun AuthenticatedVitalPulseShell(
 
   if (showAddFoodSheet) {
     AddFoodBottomSheet(
+      initialTabIndex = addFoodInitialTab,
+      restaurantsState = restaurantsState,
+      isRestaurantLoading = isRestaurantLoading,
       onDismiss = { showAddFoodSheet = false },
-      onAddFood = viewModel::addFoodLog,
+      onOpenScanner = { showBarcodeScannerSheet = true },
+      onOpenAddRestaurant = { showAddRestaurantDialog = true },
+      onQuickAddAndSelectRestaurant = { name, cuisine, onSelected ->
+        viewModel.addRestaurant(name, cuisine, null, onSaved = onSelected)
+      },
+      onOpenFullRestaurantMenu = { selectedRestaurantId = it.id },
+      onRefreshRestaurantMenu = viewModel::refreshRestaurantMenu,
+      onLogNutritionItem = viewModel::logNutritionLookup,
+      onLogMultipleNutritionItems = viewModel::logMultipleNutritionLookups,
+      onAddFood = { name, mealType, calories, proteinG, carbsG, fatG, servingLabel, notes ->
+        viewModel.addFoodLog(name, mealType, calories, proteinG, carbsG, fatG, servingLabel, notes)
+      },
+    )
+  }
+
+  if (showBarcodeScannerSheet) {
+    BarcodeScannerSheet(
+      lookupState = barcodeLookupState,
+      onCodeDetected = viewModel::lookupScannedCode,
+      onResetLookup = viewModel::resetBarcodeLookup,
+      onLogProduct = viewModel::logNutritionLookup,
+      onDismiss = { showBarcodeScannerSheet = false },
+    )
+  }
+
+  if (showAddRestaurantDialog) {
+    AddRestaurantDialog(
+      onDismiss = { showAddRestaurantDialog = false },
+      onSave = { name, cuisine, favorite ->
+        viewModel.addRestaurant(name, cuisine, favorite)
+        showAddRestaurantDialog = false
+      },
+    )
+  }
+
+  val activeRestaurant: SavedRestaurant? = selectedRestaurantId?.let { id ->
+    (restaurantsState as? UiState.Success)?.data?.firstOrNull { it.id == id }
+  }
+  if (activeRestaurant != null) {
+    RestaurantMenuSheet(
+      restaurant = activeRestaurant,
+      autoFilledDish = autoFilledDish,
+      isLoading = isRestaurantLoading,
+      errorMessage = restaurantError,
+      onRefreshMenu = viewModel::refreshRestaurantMenu,
+      onLoadMoreMenu = viewModel::loadMoreMenuItems,
+      onSaveDishToMenu = viewModel::saveDishToRestaurantMenu,
+      onAutoFillDish = viewModel::autoFillRestaurantDish,
+      onClearAutoFilledDish = viewModel::clearAutoFilledDish,
+      onLogItem = viewModel::logNutritionLookup,
+      onLogMultipleItems = viewModel::logMultipleNutritionLookups,
+      onDismiss = { selectedRestaurantId = null },
     )
   }
 
@@ -255,13 +357,29 @@ private fun AuthenticatedVitalPulseShell(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
           if (currentRoute == ROUTE_TODAY || currentRoute == ROUTE_FOOD) {
-            FloatingActionButton(
-              onClick = { showAddFoodSheet = true },
-              containerColor = MaterialTheme.colorScheme.secondary,
-              contentColor = MaterialTheme.colorScheme.onSecondary,
-              modifier = Modifier.testTag("fab_add_food"),
+            Column(
+              horizontalAlignment = Alignment.End,
+              verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              Icon(Icons.Rounded.Add, contentDescription = "Add food entry")
+              ExtendedFloatingActionButton(
+                onClick = { showBarcodeScannerSheet = true },
+                icon = { Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Scan food QR code or barcode") },
+                text = { Text("Scan QR") },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.testTag("fab_scan_qr"),
+              )
+              FloatingActionButton(
+                onClick = {
+                  addFoodInitialTab = 0
+                  showAddFoodSheet = true
+                },
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
+                modifier = Modifier.testTag("fab_add_food"),
+              ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add food entry")
+              }
             }
           }
         },
@@ -307,7 +425,9 @@ private fun AuthenticatedVitalPulseShell(
               isSyncing = isSyncing,
               onShiftDate = viewModel::shiftDate,
               onSyncWatch = {
-                if (grantedPermissions.containsAll(viewModel.requiredHealthPermissions)) {
+                if (syncService.hasStepsReadPermission(grantedPermissions) ||
+                  syncService.hasAnyReadPermission(grantedPermissions)
+                ) {
                   viewModel.syncSmartwatchNow()
                 } else {
                   vitalsSubTab = 0
@@ -316,7 +436,15 @@ private fun AuthenticatedVitalPulseShell(
               },
               onAddWater = viewModel::addWater,
               onSetWater = viewModel::setWaterTotal,
-              onOpenAddFood = { showAddFoodSheet = true },
+              onOpenAddFood = {
+                addFoodInitialTab = 0
+                showAddFoodSheet = true
+              },
+              onOpenRestaurantPicker = {
+                addFoodInitialTab = 1
+                showAddFoodSheet = true
+              },
+              onOpenScanner = { showBarcodeScannerSheet = true },
               onOpenWatchTab = {
                 vitalsSubTab = 0
                 navigateToTab(ROUTE_VITALS)
@@ -327,6 +455,7 @@ private fun AuthenticatedVitalPulseShell(
               },
               onOpenCoachTab = { navigateToTab(ROUTE_COACH) },
               onOpenFoodTab = { navigateToTab(ROUTE_FOOD) },
+              onOpenSettingsTab = { navigateToTab(ROUTE_GOALS) },
             )
           }
 
@@ -335,9 +464,32 @@ private fun AuthenticatedVitalPulseShell(
               dateKey = dateKey,
               goalsState = goalsState,
               foodLogsState = foodLogsState,
+              restaurantsState = restaurantsState,
+              isRestaurantLoading = isRestaurantLoading,
+              nearbyRestaurants = nearbyRestaurants,
+              isNearbyLoading = isNearbyLoading,
+              nearbyError = nearbyError,
+              nearbyPullProgress = nearbyPullProgress,
               onShiftDate = viewModel::shiftDate,
-              onOpenAddFood = { showAddFoodSheet = true },
+              onOpenAddFood = {
+                addFoodInitialTab = 0
+                showAddFoodSheet = true
+              },
+              onOpenRestaurantPicker = {
+                addFoodInitialTab = 1
+                showAddFoodSheet = true
+              },
+              onOpenScanner = { showBarcodeScannerSheet = true },
               onDeleteFood = viewModel::deleteFoodLog,
+              onOpenAddRestaurant = { showAddRestaurantDialog = true },
+              onQuickAddRestaurant = { name, cuisine ->
+                viewModel.addRestaurant(name, cuisine, null)
+              },
+              onFindNearbyFromGps = viewModel::findNearbyRestaurantsFromGps,
+              onSaveNearbyRestaurant = viewModel::saveNearbyRestaurantAndPullFoods,
+              onPullTopNearby = { viewModel.pullTopNearbyRestaurantsToDatabase(5) },
+              onSelectRestaurant = { selectedRestaurantId = it.id },
+              onDeleteRestaurant = viewModel::deleteRestaurant,
             )
           }
 
@@ -373,10 +525,16 @@ private fun AuthenticatedVitalPulseShell(
                   activityState = activityState,
                   recentActivitiesState = recentActivitiesState,
                   workoutsState = workoutsState,
+                  weightLogsState = weightLogsState,
+                  syncLogsState = syncLogsState,
                   availability = availability,
                   grantedPermissions = grantedPermissions,
                   requiredPermissions = viewModel.requiredHealthPermissions,
                   connectedSources = connectedSources,
+                  originStepCounts = originStepCounts,
+                  routeConsentPending = routeConsentPending,
+                  currentGeoLocation = currentGeoLocation,
+                  isLocating = isLocating,
                   hasPhoneStepSensor = viewModel.hasPhoneStepSensor,
                   isSyncing = isSyncing,
                   syncService = syncService,
@@ -384,8 +542,10 @@ private fun AuthenticatedVitalPulseShell(
                   onHealthPermissionsResult = viewModel::onHealthPermissionsResult,
                   onSyncWatchNow = { viewModel.syncSmartwatchNow(silent = false) },
                   onSyncPhoneSensor = viewModel::syncFromPhoneStepSensor,
+                  onRequestCurrentLocation = viewModel::fetchCurrentGpsLocation,
                   onAddManualWorkout = viewModel::addManualWorkout,
                   onDeleteWorkout = viewModel::deleteWorkout,
+                  onDeleteSyncLog = viewModel::deleteSyncLog,
                   modifier = Modifier.weight(1f),
                 )
               } else {
@@ -404,6 +564,8 @@ private fun AuthenticatedVitalPulseShell(
                   onDeleteHeartRate = viewModel::deleteHeartRateLog,
                   onLogWeight = viewModel::logWeight,
                   onDeleteWeight = viewModel::deleteWeightLog,
+                  onUpdateWeightUnit = viewModel::updateWeightUnit,
+                  onOpenSettingsTab = { navigateToTab(ROUTE_GOALS) },
                   modifier = Modifier.weight(1f),
                 )
               }
@@ -417,10 +579,15 @@ private fun AuthenticatedVitalPulseShell(
               isCoachLoading = isCoachLoading,
               coachError = coachError,
               recipeState = recipeState,
+              trainingState = trainingState,
+              exerciseVisuals = exerciseVisuals,
               onSendCoachMessage = viewModel::sendCoachMessage,
               onDismissCoachError = viewModel::dismissCoachError,
               onGenerateRecipe = viewModel::generateHealthyRecipe,
               onLogRecipe = viewModel::logGeneratedRecipe,
+              onGenerateTraining = viewModel::generateTrainingSession,
+              onGenerateExerciseVisual = viewModel::generateExerciseVisual,
+              onLogTrainingSession = viewModel::logTrainingSession,
               onOpenErrorReporter = { showErrorReporterSheet = true },
             )
           }
@@ -431,6 +598,8 @@ private fun AuthenticatedVitalPulseShell(
               userEmail = userEmail,
               diagnosticCount = diagnosticEvents.size,
               onSaveGoals = viewModel::saveGoals,
+              onUpdateWaterUnit = viewModel::updateWaterUnit,
+              onUpdateWeightUnit = viewModel::updateWeightUnit,
               onOpenErrorReporter = { showErrorReporterSheet = true },
               onSignOut = {
                 signOutUser(

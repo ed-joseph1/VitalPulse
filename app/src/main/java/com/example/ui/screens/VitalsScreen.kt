@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
@@ -63,6 +64,7 @@ import com.example.model.HeartRateEntry
 import com.example.model.UiState
 import com.example.model.UserGoals
 import com.example.model.WeightEntry
+import com.example.model.WeightUnit
 import com.example.ui.components.WeightTrendChart
 import com.example.ui.theme.HeartRateAccent
 import com.example.ui.theme.HydrationAccent
@@ -87,15 +89,19 @@ fun VitalsScreen(
   onDeleteHeartRate: (String) -> Unit,
   onLogWeight: (Double, Double?, String?) -> Unit,
   onDeleteWeight: (String) -> Unit,
+  onUpdateWeightUnit: (WeightUnit) -> Unit,
+  onOpenSettingsTab: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val goals = (goalsState as? UiState.Success)?.data ?: UserGoals()
+  val waterUnit = goals.waterUnitEnum()
+  val weightUnit = goals.weightUnitEnum()
+  val useLbs = weightUnit == WeightUnit.LB
   val activity = (activityState as? UiState.Success)?.data ?: DailyActivitySummary(dateKey = dateKey)
   val recentActivities = (recentActivitiesState as? UiState.Success)?.data ?: emptyList()
   val hrLogs = (heartRateLogsState as? UiState.Success)?.data ?: emptyList()
   val weightLogs = (weightLogsState as? UiState.Success)?.data ?: emptyList()
 
-  var useLbs by remember { mutableStateOf(false) }
   var showLogHrDialog by remember { mutableStateOf(false) }
   var showLogWeightDialog by remember { mutableStateOf(false) }
   var showCustomWaterDialog by remember { mutableStateOf(false) }
@@ -132,6 +138,7 @@ fun VitalsScreen(
   if (showCustomWaterDialog) {
     CustomWaterDialog(
       currentWaterMl = activity.waterMl,
+      waterUnit = waterUnit,
       onDismiss = { showCustomWaterDialog = false },
       onAddAmount = { delta ->
         onAddWater(delta)
@@ -277,7 +284,9 @@ fun VitalsScreen(
                   )
                 }
                 Surface(
-                  onClick = { useLbs = !useLbs },
+                  onClick = {
+                    onUpdateWeightUnit(if (useLbs) WeightUnit.KG else WeightUnit.LB)
+                  },
                   color = MaterialTheme.colorScheme.surfaceVariant,
                   shape = RoundedCornerShape(8.dp),
                   modifier = Modifier.testTag("weight_unit_toggle"),
@@ -320,6 +329,16 @@ fun VitalsScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
+              val latestBf = activity.bodyFatPercent ?: weightLogs.firstOrNull { it.bodyFatPercent != null }?.bodyFatPercent
+              if (latestBf != null && goals.targetWeightKg != null) {
+                Text(
+                  text = "Body fat: ${"%.1f".format(latestBf)}%",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.secondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
               Spacer(modifier = Modifier.height(4.dp))
               Button(
                 onClick = { showLogWeightDialog = true },
@@ -366,6 +385,7 @@ fun VitalsScreen(
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
               ) {
                 Icon(
                   imageVector = Icons.Rounded.WaterDrop,
@@ -374,11 +394,24 @@ fun VitalsScreen(
                 )
                 Text("Daily Water Intake", style = MaterialTheme.typography.titleLarge)
               }
-              Text(
-                text = "${activity.waterMl} / $targetMl ml",
-                style = MaterialTheme.typography.labelMedium,
-                color = HydrationAccent,
-              )
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                  text = "${waterUnit.formatValue(activity.waterMl, false)} / ${waterUnit.formatValue(targetMl)}",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = HydrationAccent,
+                )
+                IconButton(
+                  onClick = onOpenSettingsTab,
+                  modifier = Modifier.testTag("vitals_water_settings_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Change water unit in settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
             }
 
             Box(
@@ -401,19 +434,21 @@ fun VitalsScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+              val firstPreset = waterUnit.quickAddOptions[0]
+              val secondPreset = waterUnit.quickAddOptions[1]
               FilledTonalButton(
-                onClick = { onAddWater(250L) },
+                onClick = { onAddWater(firstPreset.first) },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f),
               ) {
-                Text("+250 ml")
+                Text(firstPreset.second)
               }
               FilledTonalButton(
-                onClick = { onAddWater(500L) },
+                onClick = { onAddWater(secondPreset.first) },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f),
               ) {
-                Text("+500 ml")
+                Text(secondPreset.second)
               }
               OutlinedButton(
                 onClick = { showCustomWaterDialog = true },
@@ -432,7 +467,7 @@ fun VitalsScreen(
                 recentActivities.takeLast(5).forEach { day ->
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                      text = "${(day.waterMl / 1000.0).let { "%.1fL".format(it) }}",
+                      text = waterUnit.formatCompact(day.waterMl),
                       style = MaterialTheme.typography.labelSmall,
                       color = if (day.waterMl >= targetMl) HydrationAccent else MaterialTheme.colorScheme.onSurface,
                     )

@@ -27,7 +27,10 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Watch
@@ -38,6 +41,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +65,7 @@ import com.example.model.FoodLogEntry
 import com.example.model.HeartRateEntry
 import com.example.model.UiState
 import com.example.model.UserGoals
+import com.example.model.WaterUnit
 import com.example.model.WeightEntry
 import com.example.model.WorkoutEntry
 import com.example.ui.components.DateSwitcherBar
@@ -88,13 +93,17 @@ fun TodayScreen(
   onAddWater: (Long) -> Unit,
   onSetWater: (Long) -> Unit,
   onOpenAddFood: () -> Unit,
+  onOpenRestaurantPicker: () -> Unit,
+  onOpenScanner: () -> Unit,
   onOpenWatchTab: () -> Unit,
   onOpenVitalsTab: () -> Unit,
   onOpenCoachTab: () -> Unit,
   onOpenFoodTab: () -> Unit,
+  onOpenSettingsTab: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val goals = (goalsState as? UiState.Success)?.data ?: UserGoals()
+  val waterUnit = goals.waterUnitEnum()
   val foods = (foodLogsState as? UiState.Success)?.data ?: emptyList()
   val activity = (activityState as? UiState.Success)?.data ?: DailyActivitySummary(dateKey = dateKey)
   val workouts = (workoutsState as? UiState.Success)?.data ?: emptyList()
@@ -105,12 +114,16 @@ fun TodayScreen(
   val totalProtein = foods.sumOf { it.proteinG }
   val totalCarbs = foods.sumOf { it.carbsG }
   val totalFat = foods.sumOf { it.fatG }
+  val totalSugars = foods.sumOf { it.sugarsG ?: 0L }
+  val totalSodium = foods.sumOf { it.sodiumMg ?: 0L }
+  val totalFiber = foods.sumOf { it.fiberG ?: 0L }
 
   var showCustomWaterDialog by remember { mutableStateOf(false) }
 
   if (showCustomWaterDialog) {
     CustomWaterDialog(
       currentWaterMl = activity.waterMl,
+      waterUnit = waterUnit,
       onDismiss = { showCustomWaterDialog = false },
       onAddAmount = { delta ->
         onAddWater(delta)
@@ -231,36 +244,69 @@ fun TodayScreen(
               }
             }
 
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Button(
-                onClick = onOpenAddFood,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("today_add_food_button"),
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Log Food")
-              }
-              FilledTonalButton(
-                onClick = onSyncWatch,
-                enabled = !isSyncing,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("today_sync_watch_button"),
-              ) {
-                if (isSyncing) {
-                  CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                  Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Button(
+                  onClick = onOpenAddFood,
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("today_add_food_button"),
+                ) {
+                  Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Log Food", maxLines = 1)
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Sync Watch")
+                FilledTonalButton(
+                  onClick = onOpenRestaurantPicker,
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("today_restaurant_menu_button"),
+                ) {
+                  Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Restaurants", maxLines = 1)
+                }
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                FilledTonalButton(
+                  onClick = onOpenScanner,
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("today_scan_food_button"),
+                ) {
+                  Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Scan QR", maxLines = 1)
+                }
+                OutlinedButton(
+                  onClick = onSyncWatch,
+                  enabled = !isSyncing,
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("today_sync_watch_button"),
+                ) {
+                  if (isSyncing) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                  } else {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                  }
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Sync Watch", maxLines = 1)
+                }
               }
             }
           }
@@ -328,7 +374,7 @@ fun TodayScreen(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                  text = latestWeight?.let { "${"%.1f".format(it.weightKg)} kg" } ?: "Log Weight",
+                  text = latestWeight?.let { goals.weightUnitEnum().formatValue(it.weightKg) } ?: "Log Weight",
                   style = MaterialTheme.typography.titleMedium,
                 )
               }
@@ -366,7 +412,10 @@ fun TodayScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+              ) {
                 Icon(
                   imageVector = Icons.Rounded.WaterDrop,
                   contentDescription = "Water Intake",
@@ -376,22 +425,39 @@ fun TodayScreen(
                 Column {
                   Text("Water & Hydration", style = MaterialTheme.typography.titleLarge)
                   Text(
-                    text = if (remainingMl == 0L) "Daily hydration goal reached!" else "$remainingMl ml remaining today",
+                    text = if (remainingMl == 0L) {
+                      "Daily hydration goal reached!"
+                    } else {
+                      "${waterUnit.formatValue(remainingMl)} remaining today"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (remainingMl == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
               }
-              Surface(
-                color = HydrationAccent.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(12.dp),
-              ) {
-                Text(
-                  text = "$pct%",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = HydrationAccent,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                  color = HydrationAccent.copy(alpha = 0.14f),
+                  shape = RoundedCornerShape(12.dp),
+                ) {
+                  Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = HydrationAccent,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  )
+                }
+                IconButton(
+                  onClick = onOpenSettingsTab,
+                  modifier = Modifier.testTag("today_water_settings_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Change water unit in settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
               }
             }
 
@@ -401,11 +467,11 @@ fun TodayScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Text(
-                  text = "${activity.waterMl} ml consumed",
+                  text = "${waterUnit.formatValue(activity.waterMl)} consumed",
                   style = MaterialTheme.typography.labelMedium,
                 )
                 Text(
-                  text = "Goal: $targetMl ml",
+                  text = "Goal: ${waterUnit.formatValue(targetMl)}",
                   style = MaterialTheme.typography.labelMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -431,37 +497,21 @@ fun TodayScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              FilledTonalButton(
-                onClick = { onAddWater(250L) },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("water_plus_250"),
-              ) {
-                Icon(Icons.Rounded.LocalDrink, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("+250ml", maxLines = 1)
-              }
-              FilledTonalButton(
-                onClick = { onAddWater(500L) },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("water_plus_500"),
-              ) {
-                Text("+500ml", maxLines = 1)
-              }
-              FilledTonalButton(
-                onClick = { onAddWater(750L) },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                modifier = Modifier
-                  .weight(1f)
-                  .testTag("water_plus_750"),
-              ) {
-                Text("+750ml", maxLines = 1)
+              waterUnit.quickAddOptions.forEachIndexed { index, (amountMl, label) ->
+                FilledTonalButton(
+                  onClick = { onAddWater(amountMl) },
+                  shape = RoundedCornerShape(12.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("water_quick_add_$index"),
+                ) {
+                  if (index == 0) {
+                    Icon(Icons.Rounded.LocalDrink, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                  }
+                  Text(label, maxLines = 1)
+                }
               }
             }
 
@@ -470,14 +520,14 @@ fun TodayScreen(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               OutlinedButton(
-                onClick = { onAddWater(-250L) },
+                onClick = { onAddWater(-waterUnit.quickSubtractMl) },
                 enabled = activity.waterMl > 0L,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                   .weight(1f)
-                  .testTag("water_minus_250"),
+                  .testTag("water_quick_subtract"),
               ) {
-                Text("-250 ml")
+                Text(waterUnit.quickSubtractLabel)
               }
               OutlinedButton(
                 onClick = { showCustomWaterDialog = true },
@@ -488,7 +538,7 @@ fun TodayScreen(
               ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Custom ml")
+                Text("Custom ${waterUnit.shortLabel}")
               }
             }
           }
@@ -575,6 +625,13 @@ fun TodayScreen(
               targetGrams = goals.fatTargetG,
               accentColor = FatAccent,
             )
+            if (totalSugars > 0L || totalSodium > 0L || totalFiber > 0L) {
+              Text(
+                text = "Sugars ${totalSugars}g · Fiber ${totalFiber}g · Sodium ${totalSodium} mg",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
         }
       }
@@ -615,7 +672,7 @@ fun TodayScreen(
         }
       }
 
-      item { Spacer(modifier = Modifier.height(72.dp)) }
+      item { Spacer(modifier = Modifier.height(120.dp)) }
     }
   }
 }
@@ -623,11 +680,12 @@ fun TodayScreen(
 @Composable
 fun CustomWaterDialog(
   currentWaterMl: Long,
+  waterUnit: WaterUnit = WaterUnit.OZ,
   onDismiss: () -> Unit,
   onAddAmount: (Long) -> Unit,
   onSetTotal: (Long) -> Unit,
 ) {
-  var mlText by remember { mutableStateOf("350") }
+  var amountText by remember(waterUnit) { mutableStateOf(waterUnit.defaultCustomInput) }
   var error by remember { mutableStateOf<String?>(null) }
 
   AlertDialog(
@@ -636,19 +694,28 @@ fun CustomWaterDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-          text = "Current intake today: $currentWaterMl ml",
+          text = "Current intake today: ${waterUnit.formatValue(currentWaterMl)}",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
-          value = mlText,
-          onValueChange = { mlText = it.filter { ch -> ch.isDigit() }.take(5); error = null },
-          label = { Text("Amount in milliliters (ml)") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          value = amountText,
+          onValueChange = { raw ->
+            amountText = if (waterUnit == WaterUnit.OZ) {
+              raw.filter { ch -> ch.isDigit() || ch == '.' }.take(6)
+            } else {
+              raw.filter { ch -> ch.isDigit() }.take(5)
+            }
+            error = null
+          },
+          label = { Text("Amount in ${waterUnit.label.lowercase()}") },
+          keyboardOptions = KeyboardOptions(
+            keyboardType = if (waterUnit == WaterUnit.OZ) KeyboardType.Decimal else KeyboardType.Number,
+          ),
           singleLine = true,
           modifier = Modifier
             .fillMaxWidth()
-            .testTag("custom_water_ml_input"),
+            .testTag("custom_water_input"),
         )
         if (error != null) {
           Text(
@@ -662,12 +729,17 @@ fun CustomWaterDialog(
     confirmButton = {
       Button(
         onClick = {
-          val amount = mlText.toLongOrNull()
-          if (amount == null || amount !in 1L..10_000L) {
-            error = "Enter an amount between 1 and 10,000 ml."
+          val parsed = amountText.trim().toDoubleOrNull()
+          val amountMl = parsed?.let { waterUnit.toMl(it) }
+          if (amountMl == null || amountMl !in 1L..10_000L) {
+            error = if (waterUnit == WaterUnit.OZ) {
+              "Enter an amount between 0.1 and 338 oz."
+            } else {
+              "Enter an amount between 1 and 10,000 ml."
+            }
             return@Button
           }
-          onAddAmount(amount)
+          onAddAmount(amountMl)
         },
         modifier = Modifier.testTag("custom_water_add_button"),
       ) {
@@ -678,12 +750,17 @@ fun CustomWaterDialog(
       Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(
           onClick = {
-            val total = mlText.toLongOrNull()
-            if (total == null || total !in 0L..20_000L) {
-              error = "Enter a total between 0 and 20,000 ml."
+            val parsed = amountText.trim().toDoubleOrNull()
+            val totalMl = parsed?.let { waterUnit.toMl(it) }
+            if (totalMl == null || totalMl !in 0L..20_000L) {
+              error = if (waterUnit == WaterUnit.OZ) {
+                "Enter a total between 0 and 676 oz."
+              } else {
+                "Enter a total between 0 and 20,000 ml."
+              }
               return@TextButton
             }
-            onSetTotal(total)
+            onSetTotal(totalMl)
           },
         ) {
           Text("Set Total")

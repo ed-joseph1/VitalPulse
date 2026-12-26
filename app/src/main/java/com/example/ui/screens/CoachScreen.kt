@@ -57,8 +57,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.CoachChatMessage
 import com.example.model.GeneratedRecipe
+import com.example.model.GeneratedTrainingSession
 import com.example.model.MealType
+import com.example.model.TrainingEquipment
+import com.example.model.TrainingFocus
+import com.example.viewmodel.ExerciseVisualState
 import com.example.viewmodel.RecipeGenerationState
+import com.example.viewmodel.TrainingSessionState
 
 @Composable
 fun CoachScreen(
@@ -67,10 +72,15 @@ fun CoachScreen(
   isCoachLoading: Boolean,
   coachError: String?,
   recipeState: RecipeGenerationState,
+  trainingState: TrainingSessionState,
+  exerciseVisuals: Map<Int, ExerciseVisualState>,
   onSendCoachMessage: (String) -> Unit,
   onDismissCoachError: () -> Unit,
   onGenerateRecipe: (MealType, String, String) -> Unit,
   onLogRecipe: (GeneratedRecipe) -> Unit,
+  onGenerateTraining: (TrainingFocus, Long, TrainingEquipment, String) -> Unit,
+  onGenerateExerciseVisual: (Int) -> Unit,
+  onLogTrainingSession: (GeneratedTrainingSession) -> Unit,
   onOpenErrorReporter: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -92,7 +102,7 @@ fun CoachScreen(
         Column(modifier = Modifier.weight(1f)) {
           Text("AI Wellness Coach", style = MaterialTheme.typography.headlineMedium)
           Text(
-            text = "Personalized fitness guidance & macro-friendly recipes",
+            text = "Personalized coaching, healthy recipes & guided training",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -109,23 +119,31 @@ fun CoachScreen(
         SegmentedButton(
           selected = selectedTab == 0,
           onClick = { selectedTab = 0 },
-          shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+          shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
           modifier = Modifier.testTag("coach_tab_chat"),
         ) {
-          Text("AI Coach")
+          Text("Chat", maxLines = 1)
         }
         SegmentedButton(
           selected = selectedTab == 1,
           onClick = { selectedTab = 1 },
-          shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+          shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
           modifier = Modifier.testTag("coach_tab_recipes"),
         ) {
-          Text("Healthy Recipes")
+          Text("Recipes", maxLines = 1)
+        }
+        SegmentedButton(
+          selected = selectedTab == 2,
+          onClick = { selectedTab = 2 },
+          shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+          modifier = Modifier.testTag("coach_tab_training"),
+        ) {
+          Text("Training", maxLines = 1)
         }
       }
 
-      if (selectedTab == 0) {
-        CoachChatPane(
+      when (selectedTab) {
+        0 -> CoachChatPane(
           messages = messages,
           streamingText = streamingText,
           isLoading = isCoachLoading,
@@ -135,11 +153,19 @@ fun CoachScreen(
           onOpenErrorReporter = onOpenErrorReporter,
           modifier = Modifier.weight(1f),
         )
-      } else {
-        HealthyRecipesPane(
+        1 -> HealthyRecipesPane(
           recipeState = recipeState,
           onGenerate = onGenerateRecipe,
           onLogRecipe = onLogRecipe,
+          onOpenErrorReporter = onOpenErrorReporter,
+          modifier = Modifier.weight(1f),
+        )
+        else -> TrainingStudioPane(
+          trainingState = trainingState,
+          exerciseVisuals = exerciseVisuals,
+          onGenerateSession = onGenerateTraining,
+          onGenerateVisual = onGenerateExerciseVisual,
+          onLogSession = onLogTrainingSession,
           onOpenErrorReporter = onOpenErrorReporter,
           modifier = Modifier.weight(1f),
         )

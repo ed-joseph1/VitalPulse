@@ -51,6 +51,8 @@ service cloud.firestore {
              data.activeMinutesTarget is int && data.activeMinutesTarget >= 5 && data.activeMinutesTarget <= 600 &&
              data.waterTargetMl is int && data.waterTargetMl >= 500 && data.waterTargetMl <= 10000 &&
              (!('targetWeightKg' in data) || data.targetWeightKg == null || (data.targetWeightKg is number && data.targetWeightKg >= 20.0 && data.targetWeightKg <= 400.0)) &&
+             (!('waterUnit' in data) || data.waterUnit == null || data.waterUnit in ['OZ', 'ML']) &&
+             (!('weightUnit' in data) || data.weightUnit == null || data.weightUnit in ['LB', 'KG']) &&
              data.goalFocus in ['MAINTAIN', 'FAT_LOSS', 'MUSCLE_GAIN', 'ENDURANCE'];
     }
 
@@ -66,7 +68,28 @@ service cloud.firestore {
              data.carbsG is int && data.carbsG >= 0 && data.carbsG <= 1000 &&
              data.fatG is int && data.fatG >= 0 && data.fatG <= 1000 &&
              data.servingLabel is string && data.servingLabel.size() >= 1 && data.servingLabel.size() <= 60 &&
+             (!('sugarsG' in data) || data.sugarsG == null || (data.sugarsG is int && data.sugarsG >= 0 && data.sugarsG <= 1000)) &&
+             (!('addedSugarsG' in data) || data.addedSugarsG == null || (data.addedSugarsG is int && data.addedSugarsG >= 0 && data.addedSugarsG <= 1000)) &&
+             (!('saturatedFatG' in data) || data.saturatedFatG == null || (data.saturatedFatG is int && data.saturatedFatG >= 0 && data.saturatedFatG <= 500)) &&
+             (!('transFatG' in data) || data.transFatG == null || (data.transFatG is int && data.transFatG >= 0 && data.transFatG <= 200)) &&
+             (!('fiberG' in data) || data.fiberG == null || (data.fiberG is int && data.fiberG >= 0 && data.fiberG <= 500)) &&
+             (!('sodiumMg' in data) || data.sodiumMg == null || (data.sodiumMg is int && data.sodiumMg >= 0 && data.sodiumMg <= 20000)) &&
+             (!('cholesterolMg' in data) || data.cholesterolMg == null || (data.cholesterolMg is int && data.cholesterolMg >= 0 && data.cholesterolMg <= 5000)) &&
+             (!('brand' in data) || data.brand == null || (data.brand is string && data.brand.size() <= 80)) &&
+             (!('restaurantName' in data) || data.restaurantName == null || (data.restaurantName is string && data.restaurantName.size() <= 80)) &&
+             (!('barcode' in data) || data.barcode == null || (data.barcode is string && data.barcode.size() <= 64)) &&
+             (!('sourceType' in data) || data.sourceType == null || data.sourceType in ['MANUAL', 'PRESET', 'BARCODE', 'QR', 'RESTAURANT', 'AI_RECIPE']) &&
              (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 200));
+    }
+
+    function isValidRestaurant(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.cuisine is string && data.cuisine.size() >= 1 && data.cuisine.size() <= 60 &&
+             (!('favoriteOrder' in data) || data.favoriteOrder == null || (data.favoriteOrder is string && data.favoriteOrder.size() <= 140)) &&
+             (!('menuCacheJson' in data) || data.menuCacheJson == null || (data.menuCacheJson is string && data.menuCacheJson.size() <= 16000));
     }
 
     function isValidDailyActivity(data, docDateKey) {
@@ -81,6 +104,8 @@ service cloud.firestore {
              data.distanceMeters is int && data.distanceMeters >= 0 && data.distanceMeters <= 500000 &&
              data.avgHeartRateBpm is int && data.avgHeartRateBpm >= 0 && data.avgHeartRateBpm <= 250 &&
              data.waterMl is int && data.waterMl >= 0 && data.waterMl <= 20000 &&
+             (!('bodyFatPercent' in data) || data.bodyFatPercent == null || (data.bodyFatPercent is number && data.bodyFatPercent >= 2.0 && data.bodyFatPercent <= 75.0)) &&
+             (!('distanceByActivityJson' in data) || data.distanceByActivityJson == null || (data.distanceByActivityJson is string && data.distanceByActivityJson.size() <= 2000)) &&
              data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 80 &&
              data.syncedAtEpochMs is int && data.syncedAtEpochMs >= 0;
     }
@@ -96,7 +121,22 @@ service cloud.firestore {
              data.caloriesBurned is int && data.caloriesBurned >= 0 && data.caloriesBurned <= 10000 &&
              data.avgHeartRateBpm is int && data.avgHeartRateBpm >= 0 && data.avgHeartRateBpm <= 250 &&
              data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 80 &&
-             (!('externalRecordId' in data) || data.externalRecordId == null || (data.externalRecordId is string && data.externalRecordId.size() <= 128));
+             (!('externalRecordId' in data) || data.externalRecordId == null || (data.externalRecordId is string && data.externalRecordId.size() <= 128)) &&
+             (!('distanceMeters' in data) || data.distanceMeters == null || (data.distanceMeters is int && data.distanceMeters >= 0 && data.distanceMeters <= 500000)) &&
+             (!('steps' in data) || data.steps == null || (data.steps is int && data.steps >= 0 && data.steps <= 200000)) &&
+             (!('routePointsJson' in data) || data.routePointsJson == null || (data.routePointsJson is string && data.routePointsJson.size() <= 16000));
+    }
+
+    function isValidSyncLog(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             isValidDateKey(data.dateKey) &&
+             data.syncedAtEpochMs is int && data.syncedAtEpochMs >= 0 &&
+             data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 80 &&
+             data.hasChanges is bool &&
+             data.summaryText is string && data.summaryText.size() >= 1 && data.summaryText.size() <= 300 &&
+             data.changesJson is string && data.changesJson.size() <= 4000;
     }
 
     function isValidHeartRateLog(data) {
@@ -152,7 +192,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'calorieTarget', 'proteinTargetG',
                          'carbsTargetG', 'fatTargetG', 'stepsTarget', 'activeCaloriesTarget',
-                         'activeMinutesTarget', 'waterTargetMl', 'targetWeightKg', 'goalFocus', 'createdAt', 'updatedAt'
+                         'activeMinutesTarget', 'waterTargetMl', 'waterUnit', 'weightUnit', 'targetWeightKg', 'goalFocus', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidUserGoals(incoming()) &&
                        isValidTimestamp(incoming().createdAt) &&
@@ -167,7 +207,7 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'displayName', 'calorieTarget', 'proteinTargetG', 'carbsTargetG',
                          'fatTargetG', 'stepsTarget', 'activeCaloriesTarget',
-                         'activeMinutesTarget', 'waterTargetMl', 'targetWeightKg', 'goalFocus', 'updatedAt'
+                         'activeMinutesTarget', 'waterTargetMl', 'waterUnit', 'weightUnit', 'targetWeightKg', 'goalFocus', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -186,7 +226,11 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'dateKey', 'name', 'mealType', 'calories',
-                           'proteinG', 'carbsG', 'fatG', 'servingLabel', 'notes', 'createdAt', 'updatedAt'
+                           'proteinG', 'carbsG', 'fatG', 'servingLabel', 'notes',
+                           'sugarsG', 'addedSugarsG', 'saturatedFatG', 'transFatG',
+                           'fiberG', 'sodiumMg', 'cholesterolMg', 'brand',
+                           'restaurantName', 'barcode', 'sourceType',
+                           'createdAt', 'updatedAt'
                          ]) &&
                          isValidFoodLog(incoming()) &&
                          isValidTimestamp(incoming().createdAt) &&
@@ -201,10 +245,44 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'dateKey', 'name', 'mealType', 'calories', 'proteinG',
-                           'carbsG', 'fatG', 'servingLabel', 'notes', 'updatedAt'
+                           'carbsG', 'fatG', 'servingLabel', 'notes',
+                           'sugarsG', 'addedSugarsG', 'saturatedFatG', 'transFatG',
+                           'fiberG', 'sodiumMg', 'cholesterolMg', 'brand',
+                           'restaurantName', 'barcode', 'sourceType', 'updatedAt'
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(foodLogId);
+      }
+
+      match /restaurants/{restaurantId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(restaurantId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(restaurantId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'cuisine', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'cuisine', 'favoriteOrder', 'menuCacheJson',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidRestaurant(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(restaurantId) &&
+                         isValidRestaurant(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'cuisine', 'favoriteOrder', 'menuCacheJson', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(restaurantId);
       }
 
       match /dailyActivities/{dateKey} {
@@ -222,8 +300,9 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'dateKey', 'steps', 'activeCaloriesBurned', 'activeMinutes',
-                           'distanceMeters', 'avgHeartRateBpm', 'waterMl', 'sourceLabel',
-                           'syncedAtEpochMs', 'createdAt', 'updatedAt'
+                           'distanceMeters', 'avgHeartRateBpm', 'waterMl', 'bodyFatPercent',
+                           'distanceByActivityJson', 'sourceLabel', 'syncedAtEpochMs',
+                           'createdAt', 'updatedAt'
                          ]) &&
                          isValidDailyActivity(incoming(), dateKey) &&
                          isValidTimestamp(incoming().createdAt) &&
@@ -238,7 +317,8 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'steps', 'activeCaloriesBurned', 'activeMinutes', 'distanceMeters',
-                           'avgHeartRateBpm', 'waterMl', 'sourceLabel', 'syncedAtEpochMs', 'updatedAt'
+                           'avgHeartRateBpm', 'waterMl', 'bodyFatPercent', 'distanceByActivityJson',
+                           'sourceLabel', 'syncedAtEpochMs', 'updatedAt'
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
@@ -259,7 +339,7 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'dateKey', 'title', 'activityType', 'durationMinutes',
                            'caloriesBurned', 'avgHeartRateBpm', 'sourceLabel', 'externalRecordId',
-                           'createdAt', 'updatedAt'
+                           'distanceMeters', 'steps', 'routePointsJson', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidWorkout(incoming()) &&
                          isValidTimestamp(incoming().createdAt) &&
@@ -274,7 +354,8 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'dateKey', 'title', 'activityType', 'durationMinutes', 'caloriesBurned',
-                           'avgHeartRateBpm', 'sourceLabel', 'externalRecordId', 'updatedAt'
+                           'avgHeartRateBpm', 'sourceLabel', 'externalRecordId',
+                           'distanceMeters', 'steps', 'routePointsJson', 'updatedAt'
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(workoutId);
@@ -373,6 +454,30 @@ service cloud.firestore {
 
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(reportId);
+      }
+
+      match /syncLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(logId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'syncedAtEpochMs', 'sourceLabel',
+                           'hasChanges', 'summaryText', 'changesJson', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'syncedAtEpochMs', 'sourceLabel',
+                           'hasChanges', 'summaryText', 'changesJson', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSyncLog(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(logId);
       }
     }
   }

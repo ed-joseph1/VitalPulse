@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +52,9 @@ import androidx.compose.ui.unit.dp
 import com.example.model.GoalFocus
 import com.example.model.UiState
 import com.example.model.UserGoals
+import com.example.model.WaterUnit
+import com.example.model.WeightUnit
+import com.example.ui.theme.HydrationAccent
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -66,9 +73,13 @@ fun GoalsPlannerScreen(
     activeCaloriesTarget: Long,
     activeMinutesTarget: Long,
     waterTargetMl: Long,
+    waterUnit: WaterUnit,
+    weightUnit: WeightUnit,
     targetWeightKg: Double?,
     goalFocus: GoalFocus,
   ) -> Unit,
+  onUpdateWaterUnit: (WaterUnit) -> Unit,
+  onUpdateWeightUnit: (WeightUnit) -> Unit,
   onOpenErrorReporter: () -> Unit,
   onSignOut: () -> Unit,
   modifier: Modifier = Modifier,
@@ -85,12 +96,30 @@ fun GoalsPlannerScreen(
   var activeCaloriesTarget by remember(remoteGoals.userId) { mutableLongStateOf(remoteGoals.activeCaloriesTarget) }
   var activeMinutesTarget by remember(remoteGoals.userId) { mutableLongStateOf(remoteGoals.activeMinutesTarget) }
   var waterTarget by remember(remoteGoals.userId) { mutableLongStateOf(remoteGoals.waterTargetMl) }
+  var waterUnit by remember(remoteGoals.userId) { mutableStateOf(remoteGoals.waterUnitEnum()) }
+  var weightUnit by remember(remoteGoals.userId) { mutableStateOf(remoteGoals.weightUnitEnum()) }
   var targetWeightText by remember(remoteGoals.userId) {
-    mutableStateOf(remoteGoals.targetWeightKg?.let { "%.1f".format(Locale.US, it) } ?: "")
+    val unit = remoteGoals.weightUnitEnum()
+    mutableStateOf(remoteGoals.targetWeightKg?.let { unit.formatNumber(it) } ?: "")
+  }
+  var targetWeightError by remember { mutableStateOf<String?>(null) }
+
+  val switchWeightUnit: (WeightUnit) -> Unit = { newUnit ->
+    if (weightUnit != newUnit) {
+      val currentNumber = targetWeightText.trim().toDoubleOrNull()
+      if (currentNumber != null) {
+        val currentKg = weightUnit.toKg(currentNumber)
+        targetWeightText = newUnit.formatNumber(currentKg)
+      }
+      weightUnit = newUnit
+      targetWeightError = null
+      onUpdateWeightUnit(newUnit)
+    }
   }
 
   LaunchedEffect(remoteGoals) {
     if (remoteGoals.userId.isNotBlank()) {
+      val unit = remoteGoals.weightUnitEnum()
       displayName = remoteGoals.displayName
       selectedFocus = remoteGoals.focusEnum()
       calorieTarget = remoteGoals.calorieTarget
@@ -101,7 +130,9 @@ fun GoalsPlannerScreen(
       activeCaloriesTarget = remoteGoals.activeCaloriesTarget
       activeMinutesTarget = remoteGoals.activeMinutesTarget
       waterTarget = remoteGoals.waterTargetMl
-      targetWeightText = remoteGoals.targetWeightKg?.let { "%.1f".format(Locale.US, it) } ?: ""
+      waterUnit = remoteGoals.waterUnitEnum()
+      weightUnit = unit
+      targetWeightText = remoteGoals.targetWeightKg?.let { unit.formatNumber(it) } ?: ""
     }
   }
 
@@ -115,12 +146,110 @@ fun GoalsPlannerScreen(
     ) {
       item {
         Column {
-          Text("Fitness Goal Planner", style = MaterialTheme.typography.headlineMedium)
+          Text("Goals & Settings", style = MaterialTheme.typography.headlineMedium)
           Text(
-            text = "Choose a focus preset or tune your daily nutrition, weight & watch targets.",
+            text = "Manage measurement units, fitness focus, and daily nutrition targets.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+      }
+
+      // Measurement Units Settings Card
+      item {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          shape = MaterialTheme.shapes.large,
+          elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_units_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            Text("Measurement Units", style = MaterialTheme.typography.titleLarge)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.WaterDrop,
+                  contentDescription = "Water units",
+                  tint = HydrationAccent,
+                )
+                Column {
+                  Text("Water Intake", style = MaterialTheme.typography.titleSmall)
+                  Text(
+                    text = "Applies to tracking, goals, and quick-add buttons.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+
+              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                WaterUnit.entries.forEachIndexed { index, unit ->
+                  SegmentedButton(
+                    selected = waterUnit == unit,
+                    onClick = {
+                      if (waterUnit != unit) {
+                        waterUnit = unit
+                        onUpdateWaterUnit(unit)
+                      }
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(
+                      index = index,
+                      count = WaterUnit.entries.size,
+                    ),
+                    modifier = Modifier.testTag("water_unit_segment_${unit.name.lowercase()}"),
+                  ) {
+                    Text(if (unit == WaterUnit.OZ) "Ounces (oz)" else "Milliliters (ml)")
+                  }
+                }
+              }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.MonitorWeight,
+                  contentDescription = "Weight units",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+                Column {
+                  Text("Weight & Target Weight", style = MaterialTheme.typography.titleSmall)
+                  Text(
+                    text = "Applies to target weight, weigh-ins, and trends.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+
+              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                WeightUnit.entries.forEachIndexed { index, unit ->
+                  SegmentedButton(
+                    selected = weightUnit == unit,
+                    onClick = { switchWeightUnit(unit) },
+                    shape = SegmentedButtonDefaults.itemShape(
+                      index = index,
+                      count = WeightUnit.entries.size,
+                    ),
+                    modifier = Modifier.testTag("weight_unit_segment_${unit.name.lowercase()}"),
+                  ) {
+                    Text(if (unit == WeightUnit.LB) "Pounds (lb)" else "Kilograms (kg)")
+                  }
+                }
+              }
+            }
+          }
         }
       }
 
@@ -279,14 +408,26 @@ fun GoalsPlannerScreen(
               step = 5L,
               onValueChange = { activeMinutesTarget = it },
             )
-            GoalSlider(
-              label = "Hydration Target",
-              value = waterTarget,
-              valueLabel = "$waterTarget ml",
-              range = 1000f..5000f,
-              step = 250L,
-              onValueChange = { waterTarget = it },
-            )
+            if (waterUnit == WaterUnit.OZ) {
+              val targetOz = WaterUnit.OZ.fromMl(waterTarget).roundToLong().coerceIn(32L, 168L)
+              GoalSlider(
+                label = "Hydration Target",
+                value = targetOz,
+                valueLabel = "$targetOz oz",
+                range = 32f..168f,
+                step = 4L,
+                onValueChange = { oz -> waterTarget = WaterUnit.OZ.toMl(oz.toDouble()).coerceIn(500L, 10_000L) },
+              )
+            } else {
+              GoalSlider(
+                label = "Hydration Target",
+                value = waterTarget,
+                valueLabel = "$waterTarget ml",
+                range = 1000f..5000f,
+                step = 250L,
+                onValueChange = { waterTarget = it },
+              )
+            }
           }
         }
       }
@@ -314,22 +455,64 @@ fun GoalsPlannerScreen(
                 .testTag("profile_name_input"),
             )
 
-            OutlinedTextField(
-              value = targetWeightText,
-              onValueChange = { targetWeightText = it },
-              label = { Text("Target Weight (kg, optional)") },
-              placeholder = { Text("e.g., 68.0") },
-              leadingIcon = { Icon(Icons.Rounded.MonitorWeight, contentDescription = null) },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-              singleLine = true,
-              modifier = Modifier
-                .fillMaxWidth()
-                .testTag("target_weight_input"),
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedTextField(
+                value = targetWeightText,
+                onValueChange = {
+                  targetWeightText = it
+                  targetWeightError = null
+                },
+                label = { Text("Target Weight (${weightUnit.shortLabel}, optional)") },
+                placeholder = { Text(if (weightUnit == WeightUnit.LB) "e.g., 150.0" else "e.g., 68.0") },
+                leadingIcon = { Icon(Icons.Rounded.MonitorWeight, contentDescription = null) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                isError = targetWeightError != null,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("target_weight_input"),
+              )
+              OutlinedButton(
+                onClick = {
+                  switchWeightUnit(if (weightUnit == WeightUnit.LB) WeightUnit.KG else WeightUnit.LB)
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                modifier = Modifier.testTag("target_weight_unit_toggle"),
+              ) {
+                Text(weightUnit.shortLabel)
+              }
+            }
+            if (targetWeightError != null) {
+              Text(
+                text = targetWeightError.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
 
             Button(
               onClick = {
-                val parsedTargetWeight = targetWeightText.trim().toDoubleOrNull()?.coerceIn(20.0, 400.0)
+                val trimmed = targetWeightText.trim()
+                val parsedTargetKg = if (trimmed.isEmpty()) {
+                  null
+                } else {
+                  val entered = trimmed.toDoubleOrNull()
+                  val kg = entered?.let { weightUnit.toKg(it) }
+                  if (kg == null || kg !in 20.0..400.0) {
+                    targetWeightError = if (weightUnit == WeightUnit.LB) {
+                      "Enter a weight between 44 and 880 lb."
+                    } else {
+                      "Enter a weight between 20 and 400 kg."
+                    }
+                    return@Button
+                  }
+                  kg
+                }
                 onSaveGoals(
                   displayName.trim().ifBlank { "VitalPulse Member" },
                   calorieTarget,
@@ -340,7 +523,9 @@ fun GoalsPlannerScreen(
                   activeCaloriesTarget,
                   activeMinutesTarget,
                   waterTarget,
-                  parsedTargetWeight,
+                  waterUnit,
+                  weightUnit,
+                  parsedTargetKg,
                   selectedFocus,
                 )
               },

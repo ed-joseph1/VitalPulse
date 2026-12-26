@@ -15,6 +15,8 @@
         "activeCaloriesTarget": { "type": "integer", "description": "Daily active calories burned goal." },
         "activeMinutesTarget": { "type": "integer", "description": "Daily active exercise minutes goal." },
         "waterTargetMl": { "type": "integer", "description": "Daily hydration target in milliliters." },
+        "waterUnit": { "type": "string", "enum": ["OZ", "ML"], "description": "Preferred display unit for water intake." },
+        "weightUnit": { "type": "string", "enum": ["LB", "KG"], "description": "Preferred display unit for body weight and target weight." },
         "targetWeightKg": { "type": "number", "description": "Optional target body weight in kilograms." },
         "goalFocus": {
           "type": "string",
@@ -53,6 +55,17 @@
         "proteinG": { "type": "integer" },
         "carbsG": { "type": "integer" },
         "fatG": { "type": "integer" },
+        "sugarsG": { "type": "integer" },
+        "addedSugarsG": { "type": "integer" },
+        "saturatedFatG": { "type": "integer" },
+        "transFatG": { "type": "integer" },
+        "fiberG": { "type": "integer" },
+        "sodiumMg": { "type": "integer" },
+        "cholesterolMg": { "type": "integer" },
+        "brand": { "type": "string" },
+        "restaurantName": { "type": "string" },
+        "barcode": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["MANUAL", "PRESET", "BARCODE", "QR", "RESTAURANT", "AI_RECIPE"] },
         "servingLabel": { "type": "string" },
         "notes": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -62,6 +75,21 @@
         "userId", "dateKey", "name", "mealType", "calories",
         "proteinG", "carbsG", "fatG", "servingLabel", "createdAt", "updatedAt"
       ]
+    },
+    "SavedRestaurant": {
+      "title": "SavedRestaurant",
+      "description": "User-saved restaurant with cached auto-filled nutrition menu items.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "cuisine": { "type": "string" },
+        "favoriteOrder": { "type": "string" },
+        "menuCacheJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "cuisine", "createdAt", "updatedAt"]
     },
     "DailyActivitySummary": {
       "title": "DailyActivitySummary",
@@ -76,6 +104,8 @@
         "distanceMeters": { "type": "integer" },
         "avgHeartRateBpm": { "type": "integer" },
         "waterMl": { "type": "integer" },
+        "bodyFatPercent": { "type": "number" },
+        "distanceByActivityJson": { "type": "string" },
         "sourceLabel": { "type": "string" },
         "syncedAtEpochMs": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -104,6 +134,9 @@
         "avgHeartRateBpm": { "type": "integer" },
         "sourceLabel": { "type": "string" },
         "externalRecordId": { "type": "string" },
+        "distanceMeters": { "type": "integer" },
+        "steps": { "type": "integer" },
+        "routePointsJson": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -173,6 +206,26 @@
         "userId", "category", "title", "description", "appVersion",
         "deviceModel", "status", "createdAt", "updatedAt"
       ]
+    },
+    "SyncChangeLogEntry": {
+      "title": "SyncChangeLogEntry",
+      "description": "Immutable log entry tracking deltas detected during Health Connect syncs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "syncedAtEpochMs": { "type": "integer" },
+        "sourceLabel": { "type": "string" },
+        "hasChanges": { "type": "boolean" },
+        "summaryText": { "type": "string" },
+        "changesJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dateKey", "syncedAtEpochMs", "sourceLabel",
+        "hasChanges", "summaryText", "changesJson", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -183,6 +236,10 @@
     "/users/{userId}/foodLogs/{foodLogId}": {
       "schema": { "$ref": "#/entities/FoodLogEntry" },
       "description": "User food intake log entries."
+    },
+    "/users/{userId}/restaurants/{restaurantId}": {
+      "schema": { "$ref": "#/entities/SavedRestaurant" },
+      "description": "Saved favorite restaurants with cached auto-filled menu nutrition."
     },
     "/users/{userId}/dailyActivities/{dateKey}": {
       "schema": { "$ref": "#/entities/DailyActivitySummary" },
@@ -203,6 +260,10 @@
     "/users/{userId}/errorReports/{reportId}": {
       "schema": { "$ref": "#/entities/ErrorReportEntry" },
       "description": "User-submitted diagnostic and bug reports."
+    },
+    "/users/{userId}/syncLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SyncChangeLogEntry" },
+      "description": "Immutable Health Connect sync change logs."
     }
   }
 }

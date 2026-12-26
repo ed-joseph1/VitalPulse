@@ -7,6 +7,10 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 sealed interface UiState<out T> {
   data object Loading : UiState<Nothing>
@@ -134,6 +138,104 @@ enum class ErrorReportCategory(val label: String) {
   }
 }
 
+enum class WaterUnit(
+  val label: String,
+  val shortLabel: String,
+  val mlPerUnit: Double,
+  val quickAddOptions: List<Pair<Long, String>>,
+  val quickSubtractMl: Long,
+  val quickSubtractLabel: String,
+  val defaultCustomInput: String,
+) {
+  OZ(
+    label = "Fluid Ounces (oz)",
+    shortLabel = "oz",
+    mlPerUnit = 29.5735,
+    quickAddOptions = listOf(237L to "+8 oz", 473L to "+16 oz", 710L to "+24 oz"),
+    quickSubtractMl = 237L,
+    quickSubtractLabel = "-8 oz",
+    defaultCustomInput = "12",
+  ),
+  ML(
+    label = "Milliliters (ml)",
+    shortLabel = "ml",
+    mlPerUnit = 1.0,
+    quickAddOptions = listOf(250L to "+250ml", 500L to "+500ml", 750L to "+750ml"),
+    quickSubtractMl = 250L,
+    quickSubtractLabel = "-250 ml",
+    defaultCustomInput = "350",
+  );
+
+  fun fromMl(ml: Long): Double = ml.toDouble() / mlPerUnit
+
+  fun toMl(amount: Double): Long = (amount * mlPerUnit).roundToLong()
+
+  fun formatNumber(ml: Long): String = when (this) {
+    OZ -> {
+      val rounded = (fromMl(ml) * 10.0).roundToInt() / 10.0
+      if (abs(rounded - rounded.roundToInt()) < 0.05) {
+        rounded.roundToInt().toString()
+      } else {
+        String.format(Locale.US, "%.1f", rounded)
+      }
+    }
+    ML -> ml.toString()
+  }
+
+  fun formatValue(ml: Long, includeUnit: Boolean = true): String {
+    val num = formatNumber(ml)
+    return if (includeUnit) "$num $shortLabel" else num
+  }
+
+  fun formatCompact(ml: Long): String = when (this) {
+    OZ -> "${fromMl(ml).roundToInt()} oz"
+    ML -> String.format(Locale.US, "%.1fL", ml / 1000.0)
+  }
+
+  companion object {
+    fun fromRaw(raw: String?): WaterUnit =
+      entries.firstOrNull { it.name == raw } ?: OZ
+  }
+}
+
+enum class WeightUnit(
+  val label: String,
+  val shortLabel: String,
+  val lbsPerKg: Double = 2.20462,
+) {
+  LB(
+    label = "Pounds (lb)",
+    shortLabel = "lb",
+  ),
+  KG(
+    label = "Kilograms (kg)",
+    shortLabel = "kg",
+  );
+
+  fun fromKg(kg: Double): Double = when (this) {
+    LB -> kg * lbsPerKg
+    KG -> kg
+  }
+
+  fun toKg(amount: Double): Double = when (this) {
+    LB -> amount / lbsPerKg
+    KG -> amount
+  }
+
+  fun formatNumber(kg: Double): String =
+    String.format(Locale.US, "%.1f", fromKg(kg))
+
+  fun formatValue(kg: Double, includeUnit: Boolean = true): String {
+    val num = formatNumber(kg)
+    return if (includeUnit) "$num $shortLabel" else num
+  }
+
+  companion object {
+    fun fromRaw(raw: String?): WeightUnit =
+      entries.firstOrNull { it.name == raw } ?: LB
+  }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserGoals(
@@ -148,12 +250,30 @@ data class UserGoals(
   val activeCaloriesTarget: Long = 500L,
   val activeMinutesTarget: Long = 45L,
   val waterTargetMl: Long = 2500L,
+  val waterUnit: String = WaterUnit.OZ.name,
+  val weightUnit: String = WeightUnit.LB.name,
   val targetWeightKg: Double? = null,
   val goalFocus: String = GoalFocus.MAINTAIN.name,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
   fun focusEnum(): GoalFocus = GoalFocus.fromRaw(goalFocus)
+  fun waterUnitEnum(): WaterUnit = WaterUnit.fromRaw(waterUnit)
+  fun weightUnitEnum(): WeightUnit = WeightUnit.fromRaw(weightUnit)
+}
+
+enum class FoodSourceType(val label: String) {
+  MANUAL("Manual"),
+  PRESET("Quick Food"),
+  BARCODE("Barcode"),
+  QR("QR Code"),
+  RESTAURANT("Restaurant"),
+  AI_RECIPE("AI Recipe");
+
+  companion object {
+    fun fromRaw(raw: String?): FoodSourceType =
+      entries.firstOrNull { it.name == raw } ?: MANUAL
+  }
 }
 
 @Keep
@@ -168,12 +288,80 @@ data class FoodLogEntry(
   val proteinG: Long = 0L,
   val carbsG: Long = 0L,
   val fatG: Long = 0L,
+  val sugarsG: Long? = null,
+  val addedSugarsG: Long? = null,
+  val saturatedFatG: Long? = null,
+  val transFatG: Long? = null,
+  val fiberG: Long? = null,
+  val sodiumMg: Long? = null,
+  val cholesterolMg: Long? = null,
+  val brand: String? = null,
+  val restaurantName: String? = null,
+  val barcode: String? = null,
+  val sourceType: String? = null,
   val servingLabel: String = "1 serving",
   val notes: String? = null,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
   fun mealTypeEnum(): MealType = MealType.fromRaw(mealType)
+  fun sourceEnum(): FoodSourceType = FoodSourceType.fromRaw(sourceType)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SavedRestaurant(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val name: String = "",
+  val cuisine: String = "Restaurant",
+  val favoriteOrder: String? = null,
+  val menuCacheJson: String? = null,
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+data class NutritionLookupResult(
+  val name: String,
+  val brand: String? = null,
+  val restaurantName: String? = null,
+  val barcode: String? = null,
+  val sourceType: FoodSourceType = FoodSourceType.BARCODE,
+  val servingLabel: String = "1 serving",
+  val calories: Long = 0L,
+  val proteinG: Long = 0L,
+  val carbsG: Long = 0L,
+  val fatG: Long = 0L,
+  val saturatedFatG: Long? = null,
+  val transFatG: Long? = null,
+  val sugarsG: Long? = null,
+  val addedSugarsG: Long? = null,
+  val fiberG: Long? = null,
+  val sodiumMg: Long? = null,
+  val cholesterolMg: Long? = null,
+  val nutriScore: String? = null,
+  val ingredientsSummary: String? = null,
+  val isAiEstimate: Boolean = false,
+)
+
+data class RestaurantPreset(
+  val name: String,
+  val cuisine: String,
+)
+
+object PopularRestaurantsCatalog {
+  val items: List<RestaurantPreset> = listOf(
+    RestaurantPreset("Chipotle", "Mexican Grill"),
+    RestaurantPreset("Sweetgreen", "Salads & Bowls"),
+    RestaurantPreset("Chick-fil-A", "Chicken & Fast Casual"),
+    RestaurantPreset("Panera Bread", "Bakery & Cafe"),
+    RestaurantPreset("Starbucks", "Coffee & Breakfast"),
+    RestaurantPreset("Subway", "Sandwiches"),
+    RestaurantPreset("CAVA", "Mediterranean Bowls"),
+    RestaurantPreset("Panda Express", "Chinese"),
+    RestaurantPreset("McDonald's", "Fast Food"),
+    RestaurantPreset("Taco Bell", "Tex-Mex"),
+  )
 }
 
 @Keep
@@ -188,10 +376,18 @@ data class DailyActivitySummary(
   val distanceMeters: Long = 0L,
   val avgHeartRateBpm: Long = 0L,
   val waterMl: Long = 0L,
+  val bodyFatPercent: Double? = null,
+  val distanceByActivityJson: String? = null,
   val sourceLabel: String = "Not synced yet",
   val syncedAtEpochMs: Long = 0L,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+data class RoutePoint(
+  val lat: Double,
+  val lng: Double,
+  val timestampEpochMs: Long = 0L,
 )
 
 @Keep
@@ -207,10 +403,113 @@ data class WorkoutEntry(
   val avgHeartRateBpm: Long = 0L,
   val sourceLabel: String = "Manual Log",
   val externalRecordId: String? = null,
+  val distanceMeters: Long? = null,
+  val steps: Long? = null,
+  val routePointsJson: String? = null,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
   fun activityTypeEnum(): WorkoutType = WorkoutType.fromRaw(activityType)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SyncChangeLogEntry(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val dateKey: String = "",
+  val syncedAtEpochMs: Long = 0L,
+  val sourceLabel: String = "Health Connect",
+  val hasChanges: Boolean = false,
+  val summaryText: String = "",
+  val changesJson: String = "[]",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+data class NearbyRestaurant(
+  val name: String,
+  val cuisine: String,
+  val lat: Double,
+  val lng: Double,
+  val distanceMeters: Int,
+  val address: String? = null,
+)
+
+object TelemetryJsonCodec {
+  fun encodeRoutePoints(points: List<RoutePoint>): String? {
+    if (points.isEmpty()) return null
+    val array = org.json.JSONArray()
+    points.take(200).forEach { pt ->
+      val obj = org.json.JSONObject()
+      obj.put("lat", Math.round(pt.lat * 1_000_000.0) / 1_000_000.0)
+      obj.put("lng", Math.round(pt.lng * 1_000_000.0) / 1_000_000.0)
+      if (pt.timestampEpochMs > 0L) {
+        obj.put("t", pt.timestampEpochMs)
+      }
+      array.put(obj)
+    }
+    return array.toString().takeIf { it.length <= 15_800 }
+  }
+
+  fun decodeRoutePoints(json: String?): List<RoutePoint> {
+    if (json.isNullOrBlank()) return emptyList()
+    return runCatching {
+      val array = org.json.JSONArray(json)
+      buildList {
+        for (i in 0 until array.length()) {
+          val obj = array.optJSONObject(i) ?: continue
+          val lat = obj.optDouble("lat", Double.NaN)
+          val lng = obj.optDouble("lng", Double.NaN)
+          if (!lat.isNaN() && !lng.isNaN()) {
+            add(RoutePoint(lat = lat, lng = lng, timestampEpochMs = obj.optLong("t", 0L)))
+          }
+        }
+      }
+    }.getOrDefault(emptyList())
+  }
+
+  fun encodeDistanceByActivity(map: Map<String, Long>): String? {
+    val nonEmpty = map.filterValues { it > 0L }
+    if (nonEmpty.isEmpty()) return null
+    val obj = org.json.JSONObject()
+    nonEmpty.forEach { (k, v) -> obj.put(k, v) }
+    return obj.toString().take(1_950)
+  }
+
+  fun decodeDistanceByActivity(json: String?): Map<String, Long> {
+    if (json.isNullOrBlank()) return emptyMap()
+    return runCatching {
+      val obj = org.json.JSONObject(json)
+      val out = linkedMapOf<String, Long>()
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val v = obj.optLong(k, 0L)
+        if (v > 0L) out[k] = v
+      }
+      out
+    }.getOrDefault(emptyMap())
+  }
+
+  fun encodeStringList(items: List<String>): String {
+    val array = org.json.JSONArray()
+    items.forEach { array.put(it.take(180)) }
+    return array.toString().take(3_950)
+  }
+
+  fun decodeStringList(json: String?): List<String> {
+    if (json.isNullOrBlank()) return emptyList()
+    return runCatching {
+      val array = org.json.JSONArray(json)
+      buildList {
+        for (i in 0 until array.length()) {
+          val s = array.optString(i)
+          if (!s.isNullOrBlank()) add(s)
+        }
+      }
+    }.getOrDefault(emptyList())
+  }
 }
 
 @Keep
@@ -282,6 +581,45 @@ data class CoachChatMessage(
   val id: String,
   val fromUser: Boolean,
   val text: String,
+)
+
+enum class TrainingFocus(val label: String, val workoutType: WorkoutType) {
+  FULL_BODY("Full Body", WorkoutType.STRENGTH),
+  UPPER_BODY("Upper Body", WorkoutType.STRENGTH),
+  LOWER_BODY("Lower Body", WorkoutType.STRENGTH),
+  CORE("Core & Abs", WorkoutType.STRENGTH),
+  CARDIO_HIIT("Cardio HIIT", WorkoutType.HIIT),
+  MOBILITY("Mobility", WorkoutType.YOGA),
+}
+
+enum class TrainingEquipment(val label: String) {
+  BODYWEIGHT("Bodyweight"),
+  DUMBBELLS("Dumbbells"),
+  BANDS("Resistance Bands"),
+  FULL_GYM("Full Gym"),
+}
+
+data class TrainingExerciseFrame(
+  val index: Int,
+  val name: String,
+  val targetMuscles: String,
+  val setsRepsLabel: String,
+  val workSeconds: Int,
+  val restSeconds: Int,
+  val formCues: List<String>,
+  val coachScript: String,
+  val visualPrompt: String,
+)
+
+data class GeneratedTrainingSession(
+  val title: String,
+  val summary: String,
+  val focus: TrainingFocus,
+  val equipment: TrainingEquipment,
+  val difficulty: String,
+  val totalDurationMinutes: Long,
+  val estimatedCalories: Long,
+  val exercises: List<TrainingExerciseFrame>,
 )
 
 data class FoodPreset(

@@ -133,8 +133,38 @@ test("UserGoals: create, partial update including targetWeightKg, and cross-user
     aliceDb.collection("users").doc(ALICE_UID).update({
       calorieTarget: 2000,
       targetWeightKg: 63.0,
+      waterUnit: "OZ",
       goalFocus: "FAT_LOSS",
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      waterUnit: "ML",
+      weightUnit: "LB",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      weightUnit: "KG",
+      updatedAt: new Date(Date.now() - 750),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      waterUnit: "GALLONS",
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      weightUnit: "STONES",
+      updatedAt: new Date(Date.now() - 650),
     })
   );
 
@@ -264,3 +294,134 @@ test("ErrorReports: owner create/list/delete allowed, update forbidden, cross-us
     aliceDb.collection("users").doc(ALICE_UID).collection("errorReports").doc("rep_1").delete()
   );
 });
+
+test("FoodLogs extended nutrition fields & Restaurants owner isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("foodLogs").doc("scan_1").set({
+      userId: ALICE_UID,
+      dateKey: DATE_KEY,
+      name: "Sparkling Water Lime",
+      mealType: "SNACK",
+      calories: 5,
+      proteinG: 0,
+      carbsG: 1,
+      fatG: 0,
+      sugarsG: 0,
+      saturatedFatG: 0,
+      sodiumMg: 10,
+      barcode: "0049000050103",
+      brand: "PureSpring",
+      sourceType: "BARCODE",
+      servingLabel: "1 can (355 ml)",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("foodLogs").doc("scan_bad").set({
+      userId: ALICE_UID,
+      dateKey: DATE_KEY,
+      name: "Invalid Sugar",
+      mealType: "SNACK",
+      calories: 100,
+      proteinG: 0,
+      carbsG: 10,
+      fatG: 0,
+      sugarsG: 5000,
+      servingLabel: "1 serving",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("restaurants").doc("rest_1").set({
+      userId: ALICE_UID,
+      name: "Chipotle",
+      cuisine: "Mexican Grill",
+      favoriteOrder: "Chicken burrito bowl, brown rice, black beans",
+      menuCacheJson: "[]",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("restaurants").doc("rest_1").update({
+      favoriteOrder: "Steak salad bowl",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("restaurants").doc("rest_1").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("restaurants").get()
+  );
+});
+
+test("DailyActivities body fat/distance breakdown, Workout GPS route fields & immutable SyncLogs", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dailyActivities").doc(DATE_KEY).set({
+      ...validDailyActivityPayload(ALICE_UID, DATE_KEY, past),
+      bodyFatPercent: 18.2,
+      distanceByActivityJson: JSON.stringify({ Running: 4200, Walking: 2000 }),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("dailyActivities").doc("2026-12-15").set({
+      ...validDailyActivityPayload(ALICE_UID, "2026-12-15", past),
+      bodyFatPercent: 95.0,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("workouts").doc("hc_gps_run_1").set({
+      ...validWorkoutPayload(ALICE_UID, past),
+      distanceMeters: 4200,
+      steps: 4950,
+      routePointsJson: JSON.stringify([{ lat: 37.7749, lng: -122.4194, t: 1000 }]),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("syncLogs").doc("sync_1").set({
+      userId: ALICE_UID,
+      dateKey: DATE_KEY,
+      syncedAtEpochMs: Date.now(),
+      sourceLabel: "Health Connect · Fit",
+      hasChanges: true,
+      summaryText: "3 changes synced (+420 steps, +0.35 km, Body fat 18.2%)",
+      changesJson: JSON.stringify(["+420 steps", "+0.35 km distance", "Body fat: 18.2%"]),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("syncLogs").doc("sync_1").update({
+      summaryText: "Tampered",
+    })
+  );
+
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("syncLogs").doc("sync_1").get()
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("syncLogs").doc("sync_1").delete()
+  );
+});
+
+

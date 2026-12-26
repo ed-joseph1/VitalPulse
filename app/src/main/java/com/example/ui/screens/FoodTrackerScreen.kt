@@ -23,8 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,6 +44,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,7 +59,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.FoodLogEntry
 import com.example.model.FoodPresetsCatalog
+import com.example.model.FoodSourceType
 import com.example.model.MealType
+import com.example.model.NearbyRestaurant
+import com.example.model.NutritionLookupResult
+import com.example.model.SavedRestaurant
 import com.example.model.UiState
 import com.example.model.UserGoals
 import com.example.ui.components.DateSwitcherBar
@@ -66,13 +73,29 @@ fun FoodTrackerScreen(
   dateKey: String,
   goalsState: UiState<UserGoals>,
   foodLogsState: UiState<List<FoodLogEntry>>,
+  restaurantsState: UiState<List<SavedRestaurant>>,
+  isRestaurantLoading: Boolean,
+  nearbyRestaurants: List<NearbyRestaurant>,
+  isNearbyLoading: Boolean,
+  nearbyError: String?,
+  nearbyPullProgress: String?,
   onShiftDate: (Long) -> Unit,
   onOpenAddFood: () -> Unit,
+  onOpenRestaurantPicker: () -> Unit,
+  onOpenScanner: () -> Unit,
   onDeleteFood: (String) -> Unit,
+  onOpenAddRestaurant: () -> Unit,
+  onQuickAddRestaurant: (name: String, cuisine: String) -> Unit,
+  onFindNearbyFromGps: () -> Unit,
+  onSaveNearbyRestaurant: (NearbyRestaurant) -> Unit,
+  onPullTopNearby: () -> Unit,
+  onSelectRestaurant: (SavedRestaurant) -> Unit,
+  onDeleteRestaurant: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val goals = (goalsState as? UiState.Success)?.data ?: UserGoals()
   var selectedMealFilter by remember { mutableStateOf<MealType?>(null) }
+  var foodSubTab by remember { mutableIntStateOf(0) } // 0 = Journal, 1 = Restaurants
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -88,83 +111,236 @@ fun FoodTrackerScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text("Food Journal", style = MaterialTheme.typography.headlineMedium)
+          Text(
+            text = "Food & Dining",
+            style = MaterialTheme.typography.headlineMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 8.dp),
+          )
           Button(
             onClick = onOpenAddFood,
             shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             modifier = Modifier.testTag("food_screen_add_button"),
           ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Add Meal")
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Add", maxLines = 1)
           }
         }
       }
 
       item {
-        DateSwitcherBar(
-          dateKey = dateKey,
-          onPreviousDay = { onShiftDate(-1) },
-          onNextDay = { onShiftDate(1) },
-        )
-      }
-
-      when (foodLogsState) {
-        is UiState.Loading -> {
-          item {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 40.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              CircularProgressIndicator()
-            }
-          }
-        }
-        is UiState.Error -> {
-          item {
+        Card(
+          onClick = onOpenScanner,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+          shape = MaterialTheme.shapes.large,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("food_screen_scan_button"),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
             Surface(
-              color = MaterialTheme.colorScheme.errorContainer,
-              shape = RoundedCornerShape(16.dp),
-              modifier = Modifier.fillMaxWidth(),
+              color = MaterialTheme.colorScheme.secondary,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.size(44.dp),
             ) {
-              Text(
-                text = foodLogsState.message,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(16.dp),
-              )
-            }
-          }
-        }
-        is UiState.Success -> {
-          val allItems = foodLogsState.data
-          val totalCalories = allItems.sumOf { it.calories }
-          val totalP = allItems.sumOf { it.proteinG }
-          val totalC = allItems.sumOf { it.carbsG }
-          val totalF = allItems.sumOf { it.fatG }
-
-          item {
-            Card(
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-              shape = MaterialTheme.shapes.large,
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                  text = "$totalCalories / ${goals.calorieTarget} kcal consumed",
-                  style = MaterialTheme.typography.titleLarge,
-                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.QrCodeScanner,
+                  contentDescription = "Scan food QR code or barcode",
+                  tint = MaterialTheme.colorScheme.onSecondary,
+                  modifier = Modifier.size(24.dp),
                 )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Scan Food QR / Barcode",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
                 Text(
-                  text = "Protein ${totalP}g · Carbs ${totalC}g · Fat ${totalF}g",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                  text = "Pull calories, sugars, fats, fiber & sodium instantly",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                 )
               }
             }
           }
+        }
+
+      item {
+        Card(
+          onClick = onOpenRestaurantPicker,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
+          shape = MaterialTheme.shapes.large,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("food_screen_restaurant_menu_button"),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Surface(
+              color = MaterialTheme.colorScheme.primary,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.size(44.dp),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.Storefront,
+                  contentDescription = "Select restaurant menu",
+                  tint = MaterialTheme.colorScheme.onPrimary,
+                  modifier = Modifier.size(24.dp),
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Choose from Restaurant Menu",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+              Text(
+                text = "Pick a restaurant & check off multiple dishes or drinks",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+              )
+            }
+          }
+        }
+      }
+
+      item {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+          SegmentedButton(
+            selected = foodSubTab == 0,
+            onClick = { foodSubTab = 0 },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            modifier = Modifier.testTag("food_segment_journal"),
+          ) {
+            Text("Journal")
+          }
+          SegmentedButton(
+            selected = foodSubTab == 1,
+            onClick = { foodSubTab = 1 },
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            modifier = Modifier.testTag("food_segment_restaurants"),
+          ) {
+            Text("Restaurants")
+          }
+        }
+      }
+
+      if (foodSubTab == 1) {
+        item {
+          RestaurantsListContent(
+            restaurantsState = restaurantsState,
+            isRestaurantLoading = isRestaurantLoading,
+            nearbyRestaurants = nearbyRestaurants,
+            isNearbyLoading = isNearbyLoading,
+            nearbyError = nearbyError,
+            nearbyPullProgress = nearbyPullProgress,
+            onOpenAddRestaurant = onOpenAddRestaurant,
+            onQuickAddPreset = onQuickAddRestaurant,
+            onFindNearbyFromGps = onFindNearbyFromGps,
+            onSaveNearbyRestaurant = onSaveNearbyRestaurant,
+            onPullTopNearby = onPullTopNearby,
+            onSelectRestaurant = onSelectRestaurant,
+            onDeleteRestaurant = onDeleteRestaurant,
+          )
+        }
+        item { Spacer(modifier = Modifier.height(120.dp)) }
+      } else {
+        item {
+          DateSwitcherBar(
+            dateKey = dateKey,
+            onPreviousDay = { onShiftDate(-1) },
+            onNextDay = { onShiftDate(1) },
+          )
+        }
+
+        when (foodLogsState) {
+          is UiState.Loading -> {
+            item {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(vertical = 40.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                CircularProgressIndicator()
+              }
+            }
+          }
+          is UiState.Error -> {
+            item {
+              Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text(
+                  text = foodLogsState.message,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                  style = MaterialTheme.typography.bodyMedium,
+                  modifier = Modifier.padding(16.dp),
+                )
+              }
+            }
+          }
+          is UiState.Success -> {
+            val allItems = foodLogsState.data
+            val totalCalories = allItems.sumOf { it.calories }
+            val totalP = allItems.sumOf { it.proteinG }
+            val totalC = allItems.sumOf { it.carbsG }
+            val totalF = allItems.sumOf { it.fatG }
+            val totalSugars = allItems.sumOf { it.sugarsG ?: 0L }
+            val totalFiber = allItems.sumOf { it.fiberG ?: 0L }
+            val totalSatFat = allItems.sumOf { it.saturatedFatG ?: 0L }
+            val totalSodium = allItems.sumOf { it.sodiumMg ?: 0L }
+
+            item {
+              Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Text(
+                    text = "$totalCalories / ${goals.calorieTarget} kcal consumed",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  )
+                  Text(
+                    text = "Protein ${totalP}g · Carbs ${totalC}g · Fat ${totalF}g",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                  )
+                  if (totalSugars > 0L || totalSodium > 0L || totalFiber > 0L || totalSatFat > 0L) {
+                    Text(
+                      text = "Sugars ${totalSugars}g · Sat. Fat ${totalSatFat}g · Fiber ${totalFiber}g · Sodium ${totalSodium} mg",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    )
+                  }
+                }
+              }
+            }
 
           item {
             Row(
@@ -240,7 +416,8 @@ fun FoodTrackerScreen(
         }
       }
 
-      item { Spacer(modifier = Modifier.height(72.dp)) }
+      item { Spacer(modifier = Modifier.height(120.dp)) }
+      }
     }
   }
 }
@@ -300,11 +477,39 @@ private fun FoodLogCard(
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.primary,
         )
+        val microsLine = buildList {
+          entry.sugarsG?.let { add("Sugar ${it}g") }
+          entry.saturatedFatG?.let { add("Sat Fat ${it}g") }
+          entry.fiberG?.let { add("Fiber ${it}g") }
+          entry.sodiumMg?.let { add("Sodium ${it}mg") }
+        }.joinToString(" · ")
+        if (microsLine.isNotEmpty()) {
+          Text(
+            text = microsLine,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        val originText = buildList {
+          entry.restaurantName?.let { add(it) } ?: entry.brand?.let { add(it) }
+          if (!entry.sourceType.isNullOrBlank() && entry.sourceEnum() != FoodSourceType.MANUAL) {
+            add(entry.sourceEnum().label)
+          }
+        }.joinToString(" · ")
+        if (originText.isNotEmpty()) {
+          Text(
+            text = originText,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.secondary,
+          )
+        }
         if (!entry.notes.isNullOrBlank()) {
           Text(
             text = entry.notes,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
@@ -325,7 +530,17 @@ private fun FoodLogCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddFoodBottomSheet(
+  initialTabIndex: Int = 0,
+  restaurantsState: UiState<List<SavedRestaurant>>,
+  isRestaurantLoading: Boolean,
   onDismiss: () -> Unit,
+  onOpenScanner: () -> Unit,
+  onOpenAddRestaurant: () -> Unit,
+  onQuickAddAndSelectRestaurant: (name: String, cuisine: String, onSelected: (String) -> Unit) -> Unit,
+  onOpenFullRestaurantMenu: (SavedRestaurant) -> Unit,
+  onRefreshRestaurantMenu: (SavedRestaurant) -> Unit,
+  onLogNutritionItem: (NutritionLookupResult, MealType) -> Unit,
+  onLogMultipleNutritionItems: (List<Pair<NutritionLookupResult, Int>>, MealType) -> Unit,
   onAddFood: (
     name: String,
     mealType: MealType,
@@ -337,7 +552,8 @@ fun AddFoodBottomSheet(
     notes: String?,
   ) -> Unit,
 ) {
-  var tabIndex by remember { mutableIntStateOf(0) }
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var tabIndex by remember(initialTabIndex) { mutableIntStateOf(initialTabIndex.coerceIn(0, 2)) }
   var selectedMeal by remember { mutableStateOf(MealType.LUNCH) }
   var searchQuery by remember { mutableStateOf("") }
 
@@ -351,30 +567,61 @@ fun AddFoodBottomSheet(
   var customNotes by remember { mutableStateOf("") }
   var validationError by remember { mutableStateOf<String?>(null) }
 
-  ModalBottomSheet(onDismissRequest = onDismiss) {
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+  ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 20.dp)
         .padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text("Log Food", style = MaterialTheme.typography.headlineSmall)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("Log Food", style = MaterialTheme.typography.headlineSmall)
+        FilledTonalButton(
+          onClick = {
+            onDismiss()
+            onOpenScanner()
+          },
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.testTag("add_food_sheet_scan_button"),
+        ) {
+          Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Scan QR")
+        }
+      }
 
       SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         SegmentedButton(
           selected = tabIndex == 0,
           onClick = { tabIndex = 0 },
-          shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+          shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+          modifier = Modifier.testTag("add_food_tab_quick"),
         ) {
-          Text("Quick Foods")
+          Text("Quick", maxLines = 1)
         }
         SegmentedButton(
           selected = tabIndex == 1,
           onClick = { tabIndex = 1 },
-          shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+          shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+          modifier = Modifier.testTag("add_food_tab_restaurant"),
         ) {
-          Text("Custom Entry")
+          Text("Restaurant", maxLines = 1)
+        }
+        SegmentedButton(
+          selected = tabIndex == 2,
+          onClick = { tabIndex = 2 },
+          shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+          modifier = Modifier.testTag("add_food_tab_custom"),
+        ) {
+          Text("Custom", maxLines = 1)
         }
       }
 
@@ -393,7 +640,20 @@ fun AddFoodBottomSheet(
         }
       }
 
-      if (tabIndex == 0) {
+      if (tabIndex == 1) {
+        RestaurantOrderTabContent(
+          restaurantsState = restaurantsState,
+          isRestaurantLoading = isRestaurantLoading,
+          selectedMeal = selectedMeal,
+          onQuickAddAndSelectRestaurant = onQuickAddAndSelectRestaurant,
+          onOpenAddRestaurant = onOpenAddRestaurant,
+          onOpenFullMenu = onOpenFullRestaurantMenu,
+          onRefreshMenu = onRefreshRestaurantMenu,
+          onLogItem = onLogNutritionItem,
+          onLogMultipleItems = onLogMultipleNutritionItems,
+          onDismissSheet = onDismiss,
+        )
+      } else if (tabIndex == 0) {
         OutlinedTextField(
           value = searchQuery,
           onValueChange = { searchQuery = it },
